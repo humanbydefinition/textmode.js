@@ -1,91 +1,99 @@
 /**
  * @title TextmodeLayer.perspective
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const astroLayer = t.layers.add({ fontSize });
+const labelLayer = t.layers.add({ fontSize });
+const state = { fov: 26, targetFov: 86, auto: true };
+
+function toggleLens() {
+	state.auto = false;
+	state.targetFov = state.targetFov > 55 ? 26 : 86;
+}
+function drawRing(radius, tube, rx, ry, rz, glyph, color) {
+	t.push();
+	t.rotateX(rx);
+	t.rotateY(ry);
+	t.rotateZ(rz);
+	t.char(glyph);
+	t.charColor(...color);
+	t.torus(radius, tube);
+	t.pop();
+}
+t.mouseClicked(toggleLens);
+t.keyPressed((e) => {
+	if (e.key === ' ') toggleLens();
+	else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+		state.auto = false;
+		state.targetFov = Math.min(92, Math.max(22, state.targetFov + (e.key === 'ArrowRight' ? 10 : -10)));
+	}
 });
-
-const scene = t.layers.add();
-const labelLayer = t.layers.add();
-
-let fov = 60;
 
 t.draw(() => {
-	t.background(18, 12, 6);
-	const time = t.frameCount * 0.03;
-	const idleFov = 60 + Math.sin(time) * 35;
-	fov = isFinite(t.mouse.y) ? Math.min(100, Math.max(25, 60 + t.mouse.y * 1.8)) : idleFov;
-
-	scene.perspective(fov, 0.1, 256);
-	scene.camera(0, -2, 40);
-	scene.lookAt(0, 4, -20);
+	t.background(10, 14, 20);
+	const cols = t.grid.cols;
+	const rows = t.grid.rows;
+	t.charColor(36, 58, 78);
+	t.char('|');
+	for (let x = -Math.floor(cols / 2); x <= Math.floor(cols / 2); x += 8) t.line(x, -rows, x, rows);
+	t.char('-');
+	for (let y = -Math.floor(rows / 2); y <= Math.floor(rows / 2); y += 6) t.line(-cols, y, cols, y);
+	if (state.auto) state.targetFov = Math.floor(t.frameCount / 130) % 2 === 0 ? 86 : 26;
+	state.fov += (state.targetFov - state.fov) * 0.08;
 });
 
-scene.draw(() => {
+astroLayer.draw(() => {
+	const unit = Math.min(astroLayer.grid.cols / 44, astroLayer.grid.rows / 30);
+	const zoom = Math.max(1, astroLayer.grid.rows / Math.max(1, astroLayer.grid.cols));
+	const camZ = (14 * unit * zoom) / Math.tan((state.fov * Math.PI) / 360);
+	astroLayer.perspective(state.fov, 0.5, Math.max(240, camZ * 3));
+	astroLayer.camera(0, -1.8 * unit, camZ, 0, -1.8 * unit, 0);
+
 	t.clear();
-	t.pointLight([255, 200, 110], { x: 0, y: -25, z: 20 });
-	const time = t.frameCount * 0.02;
+	t.ambientLight(48, 40, 30);
+	t.pointLight(255, 220, 150, 16 * unit, -20 * unit, 22 * unit);
+	t.pointLight(255, 105, 115, 0, 0, 7 * unit);
 
-	// Tunnel archways receding into the distance
-	for (const z of [10, 0, -10, -20, -30, -40, -50]) {
-		const pulse = Math.sin(time + z * 0.08) * 0.5 + 0.5;
-		t.push();
-		t.translate(0, 6, z);
-		t.char('#');
-		t.charColor(Math.floor(160 + pulse * 75), Math.floor(90 + pulse * 60), Math.floor(20 + pulse * 20));
-		t.translate(-14, 0, 0);
-		t.box(2, 14, 2);
-		t.translate(28, 0, 0);
-		t.box(2, 14, 2);
-		t.translate(-14, -7, 0);
-		t.box(30, 2, 2);
-		t.pop();
-	}
-
-	// Depth markers at near, mid, and far depths
-	const markers = [
-		[0, 7, 6, 5, '█', [255, 220, 130]],
-		[0, 5, -18, 7, '▓', [230, 150, 40]],
-		[0, 3, -44, 9, '▒', [170, 95, 25]],
-	];
-	for (const [mx, my, mz, sz, ch, col] of markers) {
-		t.push();
-		t.translate(mx, my, mz);
-		t.rotateY(time * 40 + mz);
-		t.rotateX(time * 25);
-		t.char(ch);
-		t.charColor(col[0], col[1], col[2]);
-		t.box(sz, sz, sz);
-		t.pop();
-	}
+	const spin = t.secs * 28;
+	drawRing(10.5 * unit, 0.65 * unit, 68 + Math.sin(t.secs) * 14, spin * 0.6, 12, '=', [245, 195, 95]);
+	drawRing(7.8 * unit, 0.55 * unit, 25, -spin, 42, '+', [225, 170, 80]);
+	drawRing(5.0 * unit, 0.45 * unit, spin * 1.3, 35, -25, '*', [255, 215, 130]);
+	t.char('@');
+	t.charColor(255, 105, 115);
+	t.sphere(2.2 * unit);
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const tag = state.fov > 55 ? 'WIDE' : 'TELE';
+	const rows = [
+		['TEXTMODELAYER.PERSPECTIVE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER-SCOPED FOV', [140, 210, 255]],
+		['Chart stays flat; rings warp FOV.', [140, 160, 190]],
+		[`ASTRO FOV: ${Math.round(state.fov)} DEG (${tag})`, [140, 255, 200]],
+		['CLICK / SPACE: 26 vs 86 DEG FOV', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map((r) => [...r[0]].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	const lens = fov < 40 ? 'TELEPHOTO' : fov > 75 ? 'WIDE' : 'NORMAL';
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(18, 12, 6, 240);
-	t.charColor(255, 180, 50);
-	t.print('TEXTMODELAYER.PERSPECTIVE', left, top);
-	t.charColor(160, 90, 20);
-	t.print('------------------------------------', left, top + 1);
-	t.charColor(255, 230, 150);
-	t.print('CONCEPT: FIELD OF VIEW & DEPTH', left, top + 2);
-	t.charColor(220, 160, 80);
-	t.print('perspective sets projection FOV.', left, top + 3);
-	t.print('Wide: deep depth. Tele: flat.', left, top + 4);
-	t.charColor(255, 180, 50);
-	t.print(`FOV:  ${fov.toFixed(1)} deg [${lens}]`, left, top + 5);
-	t.print('CLIP: NEAR 0.1 | FAR 256.0', left, top + 6);
-	t.charColor(255, 230, 150);
-	t.print('MOVE MOUSE Y TO SCRUB FOV', left, top + 7);
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
+});

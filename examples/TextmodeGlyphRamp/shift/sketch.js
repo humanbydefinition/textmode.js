@@ -4,64 +4,97 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 const baseRamp = t.createGlyphRamp(' .:-=+*#%@');
-const labelLayer = t.layers.add();
+let shiftOffset = 2;
+let autoRatchet = true;
+
+function stepOffset(delta, wrap) {
+	autoRatchet = false;
+	shiftOffset = wrap ? ((shiftOffset + delta + 13) % 9) - 4 : t.constrain(shiftOffset + delta, -4, 4);
+}
+t.mousePressed((d) => stepOffset(d.position.x < 0 ? -1 : 1, true));
+t.touchStarted((d) => stepOffset(d.touch.x < 0 ? -1 : 1, true));
+t.keyPressed((d) => {
+	if (d.key === 'ArrowLeft') stepOffset(-1, false);
+	if (d.key === 'ArrowRight') stepOffset(1, false);
+	if (d.key === ' ') autoRatchet = true;
+});
+
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+	for (let i = 0; i < rows.length; i++) {
+		t.charColor(rows[i][1][0], rows[i][1][1], rows[i][1][2]);
+		t.print(rows[i][0], left + 3, top + 3 + i);
+	}
+}
 
 t.draw(() => {
-	t.background(6, 12, 18);
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.04;
+	t.background(18, 12, 8);
+	t.printAlign('left', 'top');
+	if (autoRatchet && t.frameCount % 45 === 44) shiftOffset = shiftOffset >= 4 ? -4 : shiftOffset + 1;
+	const shifted = baseRamp.shift(shiftOffset);
+	const { cols, rows } = t.grid;
+	const rackX = (cols >= 76 ? Math.floor(cols * 0.25) : 0) - 15;
+	const topY = -Math.floor(rows / 2) + (cols >= 76 ? 3 : 12);
+	const scanSlot = Math.floor(t.frameCount * 0.1) % baseRamp.length;
+	t.cellColor(18, 12, 8);
+	t.charColor(235, 185, 95);
+	t.print('ORIGINAL shift(0)', rackX, topY);
+	t.charColor(255, 220, 140);
+	t.print(' '.repeat(scanSlot * 3) + ' ^ ', rackX, topY + 2);
+	t.charColor(85, 235, 255);
+	t.print(`SHIFTED  shift(${shiftOffset >= 0 ? '+' : ''}${shiftOffset})`, rackX, topY + 4);
+	t.charColor(210, 215, 225);
+	t.print('   ORIG            SHIFT', rackX + 2, topY + 6);
+	t.charColor(235, 185, 95);
+	t.cellColor(40, 28, 14);
+	t.print(`[${[...baseRamp.characters].join('][')}]`, rackX, topY + 1, { markup: false });
+	t.charColor(85, 235, 255);
+	t.cellColor(14, 38, 48);
+	t.print(`[${[...shifted.characters].join('][')}]`, rackX, topY + 3, { markup: false });
 
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const angle = Math.atan2(y, x);
-			const dist = Math.hypot(x, y);
-			const shiftAmt = Math.floor((angle / (Math.PI * 2)) * baseRamp.length + tm * 3);
-			const shiftedRamp = baseRamp.shift(shiftAmt);
-			const val = (Math.sin(dist * 0.3 - tm * 2) + 1) * 0.5;
-
-			t.push();
-			t.translate(x, y);
-			t.charColor(Math.floor(60 + val * 180), Math.floor(200 - val * 80), Math.floor(240 - val * 60));
-			t.cellColor(Math.floor(10 + val * 20), Math.floor(25 + val * 25), Math.floor(40 + val * 20));
-			t.char(shiftedRamp.at(val));
-			t.point();
-			t.pop();
-		}
+	const barHeight = Math.max(4, rows - (topY + Math.floor(rows / 2) + 8));
+	for (let row = 0; row < barHeight; row++) {
+		const wave = Math.sin(t.frameCount * 0.06 + row * 0.35) * 0.12;
+		const level = t.constrain(1 - row / Math.max(1, barHeight - 1) + wave, 0, 1);
+		t.charColor(235, 185, 95);
+		t.cellColor(38, 26, 14);
+		t.print(baseRamp.at(level).repeat(10), rackX + 2, topY + 7 + row);
+		t.charColor(85, 235, 255);
+		t.cellColor(14, 38, 48);
+		t.print(shifted.at(level).repeat(10), rackX + 18, topY + 7 + row);
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const shifted = baseRamp.shift(Math.floor(t.frameCount * 0.1));
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODEGLYPHRAMP.SHIFT', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: SHIFTED GLYPH RAMP COPY', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('shift(n) returns a rotated copy.', x, y++);
-	t.print('Original ramp remains unchanged.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`SHIFTED: "${shifted.characters}"`, x, y++);
-	t.pop();
+	const signed = `${shiftOffset >= 0 ? '+' : ''}${shiftOffset}`;
+	drawLabel([
+		['TEXTMODEGLYPHRAMP.SHIFT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: ROTATE RAMP CHARACTERS', [140, 210, 255]],
+		['shift(steps) rotates ramp order.', [140, 160, 190]],
+		[`SHIFT(${signed}): "${baseRamp.shift(shiftOffset).characters}"`, [140, 255, 200]],
+		['CLICK OR LEFT/RIGHT | SPACE AUTO', [255, 200, 80]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

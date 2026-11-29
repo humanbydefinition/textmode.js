@@ -1,93 +1,97 @@
 /**
  * @title TextmodeLayer.camera
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const NAMES = ['HARBOR', 'CLIFFSIDE', 'HELI-CAM'];
+const EYES = [0, -4, 42, 36, -12, 16, -18, -32, 28];
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const sceneLayer = t.layers.add({ fontSize });
+const labelLayer = t.layers.add({ fontSize });
+const state = { view: 0, auto: true, eyeX: 0, eyeY: -4, eyeZ: 42 };
 
-const scene = t.layers.add();
-const labelLayer = t.layers.add();
-
-let camX = 0;
-const camY = 10;
-const camZ = 42;
-
-function drawText(text, x, y, color = [200, 220, 255]) {
+t.setup(() => sceneLayer.perspective(42, 0.5, 200));
+function switchView(delta) {
+	state.auto = false;
+	state.view = (state.view + delta + 3) % 3;
+}
+function drawPart(x, y, z, glyph, color, drawShape) {
 	t.push();
-	t.translate(x, y);
-	t.charColor(color[0], color[1], color[2]);
-	for (let i = 0; i < text.length; i++) {
-		t.char(text[i]);
-		t.point();
-		t.translate(1, 0);
-	}
+	t.translate(x, y, z);
+	t.char(glyph);
+	t.charColor(...color);
+	drawShape();
 	t.pop();
 }
-
-t.draw(() => {
-	t.background(8, 10, 18);
-
-	const time = t.frameCount * 0.03;
-	camX = Math.sin(time) * 22;
-
-	// Update layer camera
-	scene.camera(camX, camY, camZ, 0, 0, 0);
+t.mouseClicked(() => switchView(1));
+t.keyPressed((e) => {
+	if (e.key === 'ArrowRight' || e.key === ' ') switchView(1);
+	else if (e.key === 'ArrowLeft') switchView(-1);
 });
 
-scene.draw(() => {
+t.draw(() => {
+	t.background(8, 14, 26);
+	if (state.auto) state.view = Math.floor(t.frameCount / 120) % 3;
+	const zoom = Math.max(1, sceneLayer.grid.rows / Math.max(1, sceneLayer.grid.cols));
+	const idx = state.view * 3;
+	state.eyeX += (EYES[idx] * zoom - state.eyeX) * 0.08;
+	state.eyeY += (EYES[idx + 1] * zoom - state.eyeY) * 0.08;
+	state.eyeZ += (EYES[idx + 2] * zoom - state.eyeZ) * 0.08;
+	sceneLayer.camera(state.eyeX, state.eyeY, state.eyeZ, 0, -4.5, 0);
+});
+
+sceneLayer.draw(() => {
 	t.clear();
-	t.pointLight([255, 200, 120], { x: 20, y: -15, z: 30 });
-
-	// Rotate center shape group
-	t.push();
-	t.rotateY(t.frameCount * 1.5);
-
-	// Center cube
-	t.push();
-	t.char('#');
-	t.charColor(120, 220, 255);
-	t.box(8, 8, 8);
-	t.pop();
-
-	// Left pillar
-	t.push();
-	t.translate(-12, 0, 0);
-	t.char('H');
-	t.charColor(255, 120, 120);
-	t.box(4, 12, 4);
-	t.pop();
-
-	// Right pillar
-	t.push();
-	t.translate(12, 0, 0);
-	t.char('O');
-	t.charColor(120, 255, 120);
-	t.box(4, 12, 4);
-	t.pop();
-
-	t.pop();
+	const beam = t.frameCount * 0.05;
+	t.ambientLight(32, 48, 72);
+	t.pointLight([255, 200, 110], { x: Math.cos(beam) * 14, y: -10, z: Math.sin(beam) * 14 });
+	drawPart(0, 9.5, 0, '~', [24, 62, 92], () => t.box(26, 0.8, 26));
+	drawPart(0, 7.9, 0, '#', [75, 85, 100], () => t.box(13, 2.8, 13));
+	for (let i = 0; i < 3; i++) {
+		const color = i === 1 ? [215, 65, 70] : [240, 236, 224];
+		drawPart(0, 4.8 - i * 2.8, 0, '#', color, () => t.cylinder(2.4 - i * 0.3, 3.2 - i * 0.4));
+	}
+	drawPart(0, -2.9, 0, '*', [255, 195, 75], () => {
+		t.sphere(1.4);
+		t.translate(0, -1.8, 0);
+		t.rotateZ(180);
+		t.char('^');
+		t.charColor(200, 60, 65);
+		t.cone(1.9, 2.4);
+	});
+	const gullY = -4.8 + Math.sin(beam * 2) * 0.8;
+	drawPart(Math.cos(beam) * 9, gullY, Math.sin(beam) * 9, 'v', [235, 245, 255], () => t.box(1.8, 0.6, 0.8));
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const pos = `${Math.round(state.eyeX)},${Math.round(state.eyeY)},${Math.round(state.eyeZ)}`;
+	const rows = [
+		['TEXTMODELAYER.CAMERA', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER EYE & TARGET', [140, 210, 255]],
+		['camera() glides between viewpoints.', [140, 160, 190]],
+		[`VIEW ${NAMES[state.view]} (${pos})`, [140, 255, 200]],
+		['CLICK/SPACE/ARROWS: SWITCH VIEW', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map((r) => [...r[0]].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const eyeStr = `Cam Eye   : [${camX.toFixed(1)}, ${camY.toFixed(1)}, ${camZ.toFixed(1)}]`;
-	drawText('TEXTMODELAYER.CAMERA', x, y++, [100, 255, 140]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('CONCEPT: LAYER CAMERA', x, y++, [100, 220, 255]);
-	drawText('Sets a 3D camera on one layer.', x, y++, [140, 160, 190]);
-	drawText('Base background stays flat.', x, y++, [140, 160, 190]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText(eyeStr, x, y++, [120, 255, 180]);
-	drawText('Target: [0.0, 0.0, 0.0]', x, y++, [200, 200, 200]);
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

@@ -1,94 +1,97 @@
 /**
  * @title Textmodifier.requestPointerLock
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-const labelLayer = t.layers.add();
-let rotX = 0,
-	rotY = 0;
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const labelLayer = t.layers.add({ fontSize });
+// Text cells are taller than wide, so the dial flattens its vertical axis.
+const CELL_ASPECT = 1.6;
+let rotationX = 0;
+let rotationY = 0;
+let pointerIsLocked = false;
+// The library discards the lock promise, so catch its rejection here.
+const lockRequest = t.canvas.requestPointerLock.bind(t.canvas);
+t.canvas.requestPointerLock = () => Promise.resolve(lockRequest()).catch(() => {});
 
-function drawText(txt, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(txt, x, y);
-	t.pop();
-}
-
+// A click toggles the lock; locked movement arrives as unbounded X/Y deltas.
 t.mouseClicked(() => {
-	if (document.pointerLockElement === t.canvas) t.exitPointerLock();
+	if (pointerIsLocked) t.exitPointerLock();
 	else t.requestPointerLock();
 });
 
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
 t.draw(() => {
 	t.background(5, 8, 10);
-	const isLocked = document.pointerLockElement === t.canvas;
-
-	if (isLocked) {
-		rotX += t.movedX * 0.35;
-		rotY += t.movedY * 0.35;
+	pointerIsLocked = document.pointerLockElement === t.canvas;
+	if (pointerIsLocked) {
+		rotationX += t.movedX * 0.35;
+		rotationY += t.movedY * 0.35;
 	} else {
-		rotX += 0.25;
+		rotationX += 0.25; // Idle drift shows the dial is live.
 	}
-
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
-	const rad = Math.floor(Math.min(hw, hh) * 0.65);
-	const angleOffset = (rotX * 0.05) % (Math.PI * 2);
-
-	for (let y = -hh; y <= hh; y += 1) {
-		for (let x = -hw; x <= hw; x += 1) {
-			const d = Math.hypot(x, y * 1.4);
-			const cellAngle = Math.atan2(y * 1.4, x) + Math.PI;
-
-			let isRing = Math.abs(d - rad) < 0.8 || Math.abs(d - rad * 0.5) < 0.8;
-			let isAxis = (x === 0 && Math.abs(y) <= rad + 2) || (y === 0 && Math.abs(x) <= rad + 2);
-			let isTick = isRing && Math.abs((cellAngle + angleOffset) % (Math.PI / 4)) < 0.08;
-
-			if (isRing || isAxis || isTick) {
-				t.push();
-				t.translate(x, y);
-
-				if (isLocked) {
-					if (d < 3) {
-						t.charColor(255, 51, 51);
-						t.cellColor(90, 0, 0);
-						t.char('+');
-					} else if (isTick) {
-						t.charColor(255, 200, 0);
-						t.char('#');
-					} else {
-						t.charColor(255, 153, 0);
-						t.char(isAxis ? (x === 0 ? '|' : '-') : '*');
-					}
-				} else {
-					t.charColor(68, 85, 102);
-					t.char(isAxis ? '+' : '.');
-				}
-
-				t.point();
-				t.pop();
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const radius = Math.floor(Math.min(halfWidth, halfHeight) * 0.65);
+	const angleOffset = (rotationX * 0.05) % (Math.PI * 2);
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			const distance = Math.hypot(x, y * CELL_ASPECT);
+			const cellAngle = Math.atan2(y * CELL_ASPECT, x) + Math.PI;
+			const onRing = Math.abs(distance - radius) < 0.8 || Math.abs(distance - radius * 0.5) < 0.8;
+			const onAxis = (x === 0 && Math.abs(y) <= radius + 2) || (y === 0 && Math.abs(x) <= radius + 2);
+			const isTick = onRing && Math.abs((cellAngle + angleOffset) % (Math.PI / 4)) < 0.08;
+			if (!onRing && !onAxis) continue;
+			t.push();
+			t.translate(x, y);
+			if (!pointerIsLocked) {
+				t.charColor(68, 85, 102);
+				t.char(onAxis ? '+' : '.');
+			} else if (distance < 3) {
+				t.charColor(255, 51, 51);
+				t.cellColor(90, 0, 0);
+				t.char('+');
+			} else if (isTick) {
+				t.charColor(255, 200, 0);
+				t.char('#');
+			} else {
+				t.charColor(255, 153, 0);
+				t.char(onAxis ? (x === 0 ? '|' : '-') : '*');
 			}
+			t.point();
+			t.pop();
 		}
 	}
 });
-
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	const isLocked = document.pointerLockElement === t.canvas;
-
-	drawText('TEXTMODIFIER.REQUESTPOINTERLOCK', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: 360 DEGREE POINTER LOCK', x, y++, 100, 220, 255);
-	drawText('Click canvas to toggle pointer lock.', x, y++, 140, 160, 190);
-	drawText('Captures unconstrained movedX/movedY.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('POINTER LOCK: ' + (isLocked ? 'LOCKED' : 'UNLOCKED'), x, y++, 140, 255, 180);
-	drawText('ACCUMULATED ROTATION X: ' + rotX.toFixed(1), x, y++, 180, 200, 220);
-	drawText('ACCUMULATED ROTATION Y: ' + rotY.toFixed(1), x, y++, 180, 200, 220);
+	drawLabel([
+		['TEXTMODIFIER.REQUESTPOINTERLOCK', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: RELATIVE MOUSE DELTAS', [140, 210, 255]],
+		['Locked, movedX/movedY have no edge.', [140, 160, 190]],
+		[`POINTER LOCK: ${pointerIsLocked ? 'LOCKED' : 'UNLOCKED'}`, [140, 255, 200]],
+		[`ROT X/Y: ${(rotationX % 360).toFixed(1)} / ${(rotationY % 360).toFixed(1)}`, [140, 255, 200]],
+		['CLICK TO TOGGLE POINTER LOCK', [255, 200, 80]],
+	]);
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
+});

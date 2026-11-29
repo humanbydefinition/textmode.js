@@ -1,26 +1,28 @@
 /**
  * @title Textmodifier.mouse
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const size = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: size });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: size });
 
 let mx = 0;
 let my = 0;
 let inside = false;
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawLabel(lines) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
+	t.cellColor(6, 10, 22);
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.rect(width, lines.length + 2);
 	t.pop();
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], i) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + i);
+	});
 }
-
 t.draw(() => {
 	t.background(6, 10, 22);
 	mx = t.mouse.x;
@@ -39,24 +41,22 @@ t.draw(() => {
 		t.pop();
 	}
 });
-
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.MOUSE', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: POINTER POSITION', x, y++, 100, 220, 255);
-	drawText('Reads current mouse cell position.', x, y++, 140, 160, 190);
-	drawText('Outside canvas returns infinity.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(inside ? 'INSIDE: TRUE' : 'INSIDE: FALSE', x, y++, 140, 255, 180);
-	drawText(`X: ${mx}`, x, y++, 180, 200, 220);
-	drawText(`Y: ${my}`, x, y++, 180, 200, 220);
+	drawLabel([
+		['TEXTMODIFIER.MOUSE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: POINTER POSITION', [140, 210, 255]],
+		['Reads current mouse cell position.', [140, 160, 190]],
+		['Outside canvas returns infinity.', [140, 160, 190]],
+		[`INSIDE: ${inside ? 'TRUE' : 'FALSE'}`, [140, 255, 200]],
+		[`CELL: ${inside ? `(${mx}, ${my})` : '--'}`, [140, 255, 200]],
+		['MOVE POINTER OVER CANVAS', [255, 200, 80]],
+	]);
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

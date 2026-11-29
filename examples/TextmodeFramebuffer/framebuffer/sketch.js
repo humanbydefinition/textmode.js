@@ -1,124 +1,79 @@
 /**
  * @title TextmodeFramebuffer.framebuffer
- * @author codex
- * @description Exposes underlying WebGLFramebuffer handle for native GL inspection and custom pipelines.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+const fbo = t.createFramebuffer({ width: 18, height: 10 });
+let paused = false;
+let waveTick = 0;
 
-const labelLayer = t.layers.add({ fontSize: 16 }),
-	RAMP = ' .:-=+*#%@';
-let fb,
-	spin = 0,
-	pitch = 54;
-t.setup(() => (fb = t.createFramebuffer({ width: 20, height: 20 })));
-
+function toggleOrStep() {
+	paused = !paused;
+	if (paused) waveTick += 2;
+}
+t.mouseClicked(toggleOrStep);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleOrStep();
+});
 t.draw(() => {
-	t.background(6, 12, 8);
-	if (!fb) return;
-	const time = t.frameCount * 0.03;
-	spin = (time * 36 + (Number.isFinite(t.mouse.x) ? (t.mouse.x / (t.grid.cols || 1)) * 360 : 0)) % 360;
-	pitch = Number.isFinite(t.mouse.y) ? 35 + (t.mouse.y / (t.grid.rows || 1)) * 35 : 52 + Math.sin(time) * 8;
-
-	fb.begin();
-	t.clear();
-	t.background(8, 16, 12);
-	const hw = Math.floor(fb.width / 2),
-		hh = Math.floor(fb.height / 2);
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const w = Math.sin(Math.hypot(x, y) * 0.7 - time * 3.2) * Math.cos(x * 0.45 + time * 1.5) * 0.5 + 0.5;
-			t.charColor(20 + w * 190, 130 + w * 125, 65 + w * 155);
-			t.cellColor(6, 18, 12, 180);
-			t.print(RAMP[Math.floor(w * (RAMP.length - 1))] || ' ', x, y);
+	t.background(8, 22, 16);
+	if (!paused) waveTick += 0.25;
+	fbo.begin();
+	t.background(12, 34, 24);
+	for (let row = -4; row <= 4; row++) {
+		for (let col = -8; col <= 8; col++) {
+			const wave = Math.sin(col * 0.5 - waveTick + Math.abs(row) * 0.6);
+			t.charColor(wave > 0.3 ? 255 : 95, wave > 0.3 ? 212 : 255, wave > 0.3 ? 82 : 145);
+			t.print(wave > 0.3 ? '>' : '=', col, row);
 		}
 	}
-	fb.end();
-
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	const wide = t.grid.cols > 80;
-	const x1 = wide ? Math.max(left + 41, 6) : -19,
-		x2 = wide ? Math.floor(t.grid.cols / 2) - 2 : 19;
-	const y1 = wide ? top + 2 : 1,
-		y2 = Math.floor(t.grid.rows / 2) - 2;
-	const cx = Math.floor((x1 + x2) / 2),
-		cy = Math.floor((y1 + y2) / 2) + 1;
-
-	t.charColor(50, 240, 120);
-	t.print('+', x1, y1);
-	t.print('+', x2, y1);
-	t.print('+', x1, y2);
-	t.print('+', x2, y2);
-	t.print('+', x1, y1 + 2);
-	t.print('+', x2, y1 + 2);
-	for (let x = x1 + 1; x < x2; x++) {
-		t.print('-', x, y1);
-		t.print('-', x, y1 + 2);
-		t.print('-', x, y2);
-	}
-	t.charColor(20, 130, 65);
-	for (let y = y1 + 1; y < y2; y++)
-		if (y !== y1 + 2) {
-			t.print('|', x1, y);
-			t.print('|', x2, y);
-		}
-	t.charColor(210, 255, 220);
-	t.print('=[ GL_FRAMEBUFFER :: 3D STAGE ]=', x1 + 2, y1 + 1);
-
-	t.push();
-	t.translate(cx, cy, 0);
-	t.rotateX(pitch);
-	t.rotateZ(spin);
-	t.charColor(20, 130, 65);
-	t.char('.');
-	t.cellColor(10, 20, 14, 160);
-	t.rect(20, 20);
-	for (let i = -10; i <= 10; i += 2) {
-		t.char('-');
-		t.line(-10, i, 10, i);
-		t.char('|');
-		t.line(i, -10, i, 10);
-	}
-	t.charColor(50, 240, 120);
-	for (let g = 0; g < 25; g++) {
-		t.push();
-		t.translate(-10 + (g % 5) * 5, -10 + Math.floor(g / 5) * 5, 0);
-		t.char('+');
-		t.point();
-		t.pop();
-	}
-	t.push();
-	t.translate(0, 0, 2);
-	t.image(fb, 16, 16);
-	t.pop();
-	t.charColor(210, 255, 220);
-	t.char('.');
-	t.rect(18, 18);
-	t.pop();
+	fbo.end();
+	const safeTop = -Math.floor(t.grid.rows / 2) + 12;
+	const gl = t.canvas.getContext('webgl2');
+	const handle = fbo.framebuffer;
+	const isLive = gl ? gl.isFramebuffer(handle) : handle instanceof WebGLFramebuffer;
+	t.translate(-9, safeTop + 6);
+	t.image(fbo);
+	t.resetMatrix();
+	t.cellColor(14, 36, 26);
+	t.charColor(95, 255, 145);
+	t.print('+------------------+', -19, safeTop);
+	t.print('+------------------+', -19, safeTop + 11);
+	for (let row = 0; row < 10; row++) t.print('                ', 2, safeTop + 1 + row);
+	t.charColor(255, 212, 82);
+	t.print('WEBGL FBO BRIDGE', 2, safeTop + 1);
+	t.charColor(95, 255, 145);
+	t.print('HANDLE: ' + (handle instanceof WebGLFramebuffer ? 'FBO OK' : 'NONE'), 2, safeTop + 3);
+	t.print('GL CHECK: ' + (isLive ? 'LIVE' : 'MISSING'), 2, safeTop + 5);
+	t.print('SIZE: ' + fbo.width + 'x' + fbo.height, 2, safeTop + 7);
+	t.print('WAVE: ' + (paused ? 'HOLD' : 'RUN'), 2, safeTop + 9);
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const isFbo = fbo.framebuffer instanceof WebGLFramebuffer;
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.FRAMEBUFFER', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: NATIVE WEBGL FBO BRIDGE', [140, 210, 255]],
+		['Exposes the raw WebGLFramebuffer.', [140, 160, 190]],
+		['FBO: ' + (isFbo ? 'WebGLFramebuffer' : 'NONE') + ' (' + fbo.width + 'x' + fbo.height + ')', [140, 255, 200]],
+		['CLICK OR SPACE: PAUSE / STEP', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	const isNative = typeof WebGLFramebuffer !== 'undefined' && fb?.framebuffer instanceof WebGLFramebuffer;
-	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#32f078]TEXTMODEFRAMEBUFFER.FRAMEBUFFER[/fg]
-[fg=#148241]------------------------------------[/fg]
-[fg=#d2ffdc]CONCEPT: RAW WEBGL HANDLE[/fg]
-[fg=#32f078]Direct WebGLFramebuffer access.[/fg]
-[fg=#d2ffdc]HANDLE: ${isNative ? 'WebGLFramebuffer' : 'Disposed'}[/fg]
-[fg=#148241]STATUS: ${isNative ? 'Active (WebGL2 Context)' : 'Inactive'}[/fg]
-[fg=#d2ffdc]TARGET: ${fb?.width || 0}x${fb?.height || 0} RGBA8 + DEPTH24[/fg]
-[fg=#32f078]STAGE ROT: ${spin.toFixed(0)} PITCH: ${pitch.toFixed(0)} DEG[/fg]
-[fg=#148241]------------------------------------[/fg]
-[fg=#32f078]MOUSE MOVEMENT: ORBITAL SCRUB[/fg]
-[fg=#d2ffdc]AUTO-IDLE PRECESSION ACTIVE[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let index = 0; index < rows.length; index++) {
+		t.charColor(...rows[index][1]);
+		t.print(rows[index][0], left + 3, top + 3 + index);
+	}
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(cellSize());
+	for (const layer of t.layers.all) layer.fontSize(cellSize());
+});

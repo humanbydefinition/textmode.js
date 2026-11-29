@@ -1,86 +1,97 @@
 /**
  * @title Textmodifier.mouseScrolled
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-const RAMP = '·:;oO8@█';
-const labelLayer = t.layers.add();
-let scrollDepth = 0,
-	lastDelta = 0,
-	scrollCount = 0;
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
 
-function drawText(txt, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let depth = 0;
+let wheelDelta = 0;
+let wheelCount = 0;
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(txt, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
+// mouseScrolled reports the wheel delta; here it drives a zoom depth.
 t.mouseScrolled((data) => {
-	lastDelta = data.delta.y;
-	scrollDepth += data.delta.y * 0.04;
-	scrollCount++;
+	const deltaY = data.delta?.y ?? 0;
+	depth = Math.max(-1.6, Math.min(1.6, depth + deltaY * 0.006));
+	wheelDelta = deltaY;
+	wheelCount = (wheelCount + 1) % 1000;
 });
 
 t.draw(() => {
-	t.background(4, 4, 8);
-	scrollDepth += 0.012; // Baseline ambient tunnel movement
+	t.background(4, 8, 16);
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const zoom = Math.exp(-depth);
+	// Dividing by the zoom widens or narrows the sampled noise map.
+	const scale = 0.06 / zoom;
 
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			const height = t.noise(x * scale + 3.1, y * scale + 7.4);
+			const detail = t.noise(x * scale * 3 + 9, y * scale * 3 + 2);
+			const value = height * 0.85 + detail * 0.15;
+			const onContour = Math.abs(((value * 7) % 1) - 0.5) < 0.13;
+			const isPeak = value > 0.72;
+			if (!onContour && !isPeak) continue;
 
-	for (let y = -hh; y <= hh; y += 1) {
-		for (let x = -hw; x <= hw; x += 1) {
-			const dist = Math.hypot(x, y * 1.3);
-			let ringPhase = (dist * 0.2 - scrollDepth) % 1.0;
-			if (ringPhase < 0) ringPhase += 1.0;
-
-			if (ringPhase < 0.4) {
-				const intensity = 1 - ringPhase / 0.4;
-				const charIdx = Math.min(RAMP.length - 1, Math.floor(intensity * RAMP.length));
-				t.push();
-				t.translate(x, y);
-
-				if (dist < 6) {
-					// Golden Electric center core
-					t.charColor(255, Math.floor(200 + intensity * 55), 0);
-					t.cellColor(90, 40, 0);
-				} else if (dist < 18) {
-					// Neon Magenta middle tunnel
-					t.charColor(255, 0, Math.floor(127 + intensity * 128));
-					t.cellColor(60, 0, 30);
-				} else {
-					// Deep Violet outer rings
-					t.charColor(
-						Math.floor(58 + intensity * 80),
-						Math.floor(28 + intensity * 50),
-						Math.floor(94 + intensity * 100)
-					);
-				}
-
-				t.char(RAMP[charIdx]);
-				t.point();
-				t.pop();
-			}
+			// Compare the slope east and south to aim the contour glyph.
+			const east = t.noise((x + 1) * scale + 3.1, y * scale + 7.4) - height;
+			const south = t.noise(x * scale + 3.1, (y + 1) * scale + 7.4) - height;
+			const edge = Math.abs(east) > Math.abs(south) ? '|' : east * south > 0 ? '-' : '/';
+			if (isPeak && value > 0.82) t.charColor(255, 226, 168);
+			else if (isPeak) t.charColor(186, 236, 246);
+			else if (value < 0.5) t.charColor(40, 98, 162);
+			else t.charColor(72, 154, 198);
+			t.print(isPeak ? '#' : edge, x, y);
 		}
 	}
+
+	// One landmark drifts outward from the centre as the map zooms in.
+	const landmarkX = Math.round(7 * zoom);
+	const landmarkY = Math.round(4 * zoom);
+	t.charColor(255, 190, 90);
+	t.print('A', landmarkX, landmarkY);
+	t.charColor(120, 84, 40);
+	t.print('-', landmarkX - 2, landmarkY);
+	t.print('-', landmarkX + 2, landmarkY);
+	t.print('|', landmarkX, landmarkY - 1);
+	t.print('|', landmarkX, landmarkY + 1);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.MOUSESCROLLED', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SCROLL DELTA & DEPTH ZOOM', x, y++, 100, 220, 255);
-	drawText('Fires on mouse wheel or touchpad scroll.', x, y++, 140, 160, 190);
-	drawText('Scrolling steps depth through tunnel.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('SCROLL EVENTS: ' + scrollCount, x, y++, 140, 255, 180);
-	drawText('DEPTH POSITION: ' + scrollDepth.toFixed(2), x, y++, 180, 200, 220);
-	drawText('LAST SCROLL DELTA: ' + lastDelta.toFixed(1), x, y++, 180, 200, 220);
+	drawLabel([
+		['TEXTMODIFIER.MOUSESCROLLED', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: WHEEL ZOOM', [140, 210, 255]],
+		['The wheel delta sets a zoom depth.', [140, 160, 190]],
+		[`ZOOM: ${Math.exp(-depth).toFixed(2)}x  WHEEL: ${wheelCount}`, [140, 255, 200]],
+		[`DELTA Y: ${wheelDelta}  DEPTH: ${depth.toFixed(2)}`, [140, 255, 200]],
+		['SCROLL THE WHEEL TO ZOOM THE MAP', [255, 200, 80]],
+	]);
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
+});

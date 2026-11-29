@@ -1,130 +1,90 @@
 /**
  * @title TextmodeLayer.offset
- * @author codex
- * @description Demonstrates multi-layer parallax offset with continuous motion and mouse dampening.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const midLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE });
-const foreLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE });
-const labelLayer = t.layers.add({ fontSize: 16 });
-const offset = { x: 0, y: 0 },
-	lastMouse = { x: 0, y: 0 };
-let activeTimer = 0;
-
-t.mouseClicked(() => {
-	offset.x += (Math.random() - 0.5) * 100;
-	offset.y += (Math.random() - 0.5) * 60;
-});
-
+const backLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE, fontSize });
+const foreLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE, fontSize });
+const labelLayer = t.layers.add({ fontSize });
+t.printAlign('left', 'top');
 t.draw(() => {
-	t.background(8, 22, 46);
-	const time = t.frameCount * 0.035,
-		autoX = Math.sin(time) * (t.width * 0.22),
-		autoY = Math.cos(time * 0.7) * (t.height * 0.16);
-	const hasMouse = Number.isFinite(t.mouse.x) && Number.isFinite(t.mouse.y);
-	if (hasMouse && (t.mouse.x !== lastMouse.x || t.mouse.y !== lastMouse.y)) {
-		lastMouse.x = t.mouse.x;
-		lastMouse.y = t.mouse.y;
-		activeTimer = 90;
-	} else if (activeTimer > 0) activeTimer--;
-	const w = activeTimer / 90;
-	const mxIn = hasMouse ? t.mouse.x * t.grid.cellWidth * 0.45 : autoX,
-		myIn = hasMouse ? t.mouse.y * t.grid.cellHeight * 0.45 : autoY;
-	offset.x += ((1 - w) * autoX + w * mxIn - offset.x) * 0.08;
-	offset.y += ((1 - w) * autoY + w * myIn - offset.y) * 0.08;
-	midLayer.offset(Math.round(offset.x * 0.45), Math.round(offset.y * 0.45));
-	foreLayer.offset(Math.round(offset.x), Math.round(offset.y));
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
-	const mx = Math.round(midLayer.offset().x / t.grid.cellWidth),
-		my = Math.round(midLayer.offset().y / t.grid.cellHeight);
-	const fx = Math.round(foreLayer.offset().x / t.grid.cellWidth),
-		fy = Math.round(foreLayer.offset().y / t.grid.cellHeight);
-	t.push();
-	t.charColor(24, 48, 88);
-	for (let y = -hh + (hh % 4); y <= hh; y += 4) for (let x = -hw + (hw % 8); x <= hw; x += 8) t.print('.', x, y);
-	t.charColor(32, 68, 118);
-	t.char('-');
-	t.line(-hw, 0, hw, 0);
-	t.char('|');
-	t.line(0, -hh, 0, hh);
-	t.charColor(55, 115, 195);
-	t.print('+', 0, 0);
-	t.char('+');
-	t.line(0, 0, mx, my);
-	t.charColor(120, 195, 255);
-	t.char('x');
-	t.line(mx, my, fx, fy);
-	t.pop();
+	t.background(8, 16, 32);
+
+	const mouseOnCanvas = Number.isFinite(t.mouse.x) && Number.isFinite(t.mouse.y);
+	const time = t.frameCount * 0.02;
+
+	// Target offset in grid cells; offset() expects pixels, so convert.
+	const targetX = mouseOnCanvas ? t.mouse.x : Math.sin(time) * t.grid.cols * 0.25;
+	const targetY = mouseOnCanvas ? t.mouse.y : Math.cos(time * 0.8) * t.grid.rows * 0.15;
+
+	// Half strength keeps the near panel on screen.
+	const foreX = Math.round(targetX * t.grid.cellWidth * 0.5);
+	const foreY = Math.round(targetY * t.grid.cellHeight * 0.5);
+
+	// The near layer follows the target; the far layer moves 30% as fast.
+	foreLayer.offset(foreX, foreY);
+	backLayer.offset(Math.round(foreX * 0.3), Math.round(foreY * 0.3));
 });
 
-midLayer.draw(() => {
+backLayer.draw(() => {
 	t.clear();
-	t.push();
-	t.charColor(35, 75, 140);
-	t.char('#');
-	t.rect(34, 18);
-	t.charColor(55, 115, 195);
-	t.char('+');
-	t.rect(22, 10);
-	t.charColor(120, 195, 255);
-	t.char('-');
-	t.line(-16, 0, 16, 0);
-	t.char('|');
-	t.line(0, -8, 0, 8);
-	for (const [cx, cy] of [
-		[-16, -8],
-		[13, -8],
-		[-16, 7],
-		[13, 7],
-	]) {
-		t.print('+--+', cx, cy);
-		t.print('+--+', cx, cy + 1);
+	const { cols, rows } = t.grid;
+
+	// A wide dotted plane makes the slower parallax easy to see.
+	t.charColor(40, 80, 140);
+	for (let row = -rows; row <= rows; row += 4) {
+		for (let column = -cols; column <= cols; column += 6) {
+			t.print('+', column, row);
+		}
 	}
-	t.print('SCHEMATIC-MID -- SEC:B4', -11, -5);
-	t.pop();
 });
 
 foreLayer.draw(() => {
 	t.clear();
-	t.push();
-	t.charColor(120, 195, 255);
-	t.char('*');
-	t.ellipse(14, 8);
-	t.charColor(240, 248, 255);
-	t.char('+');
-	t.point();
-	t.print('+===+', -2, -1);
-	t.print('| + |', -2, 0);
-	t.print('+===+', -2, 1);
-	t.print('+-=-+', -8, 0);
-	t.print('+-=-+', 4, 0);
-	t.print('+', 0, -3);
-	t.print('+', 0, 3);
-	t.pop();
+	t.charColor(100, 200, 255);
+	t.cellColor(16, 32, 64, 180);
+	t.char('#');
+	t.rect(16, 8);
+	t.charColor(240, 250, 255);
+	t.print('PARALLAX LAYER', -7, 0);
 });
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	const f = foreLayer.offset();
-	const m = midLayer.offset();
-	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#f0f8ff]TEXTMODELAYER.OFFSET[/fg]
-[fg=#3773c3]------------------------------------[/fg]
-[fg=#78c3ff]MODE: ${activeTimer > 0 ? 'CURSOR ATTRACTOR' : 'AUTONOMOUS IDLE'}[/fg]
-[fg=#f0f8ff]FORE: [${f.x}, ${f.y}] px[/fg]
-[fg=#3773c3]MID : [${m.x}, ${m.y}] px[/fg]
-[fg=#3773c3]------------------------------------[/fg]
-[fg=#78c3ff]MOUSE: STEER PARALLAX DAMPING[/fg]
-[fg=#f0f8ff]CLICK: JOLT DISPLACEMENT VECTOR[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	const fore = foreLayer.offset();
+	const back = backLayer.offset();
+	drawLabel([
+		['TEXTMODELAYER.OFFSET', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: PARALLAX LAYER OFFSET', [140, 210, 255]],
+		['offset() shifts a layer in pixels.', [140, 160, 190]],
+		['Fore moves 100%, back moves 30%.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`FORE: ${fore.x},${fore.y} PX`, [140, 255, 200]],
+		[`BACK: ${back.x},${back.y} PX`, [140, 255, 200]],
+		['MOVE MOUSE TO SHIFT LAYERS', [255, 200, 80]],
+	]);
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextFontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextFontSize);
+	for (const layer of t.layers.all) layer.fontSize(nextFontSize);
+});

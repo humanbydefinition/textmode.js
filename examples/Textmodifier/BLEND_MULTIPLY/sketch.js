@@ -1,77 +1,98 @@
 /**
  * @title Textmodifier.BLEND_MULTIPLY
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const mode = t.BLEND_MULTIPLY;
-const modeName = 'BLEND_MULTIPLY';
-const accent = [130, 180, 255];
-const base = [220, 150, 90];
-const blendLayer = t.layers.add({ blendMode: mode, opacity: 0.84 });
-const labelLayer = t.layers.add();
+const blendLayer = t.layers.add({ fontSize, blendMode: t.BLEND_MULTIPLY });
+const labelLayer = t.layers.add({ fontSize });
+const state = { multiply: true };
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawRect(x, y, w, h, ch, fg, bg) {
+	t.char(ch);
+	t.charColor(fg[0], fg[1], fg[2]);
+	t.cellColor(bg[0], bg[1], bg[2]);
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(x, y);
+	t.rect(w, h);
 	t.pop();
 }
 
+t.mousePressed(() => {
+	state.multiply = !state.multiply;
+});
+t.keyPressed((data) => {
+	if (data.key === ' ') state.multiply = !state.multiply;
+});
+
 t.draw(() => {
-	const time = t.frameCount * 0.032;
-	t.background(42, 30, 18);
 	const { cols, rows } = t.grid;
-	for (let y = -Math.floor(rows / 2); y < rows / 2; y += 3) {
-		for (let x = -Math.floor(cols / 2); x < cols / 2; x += 3) {
-			const wave = Math.sin(x * 0.12 - y * 0.16 + time);
-			t.push();
-			t.translate(x, y);
-			t.char(wave > 0 ? '%' : '+');
-			t.charColor(base[0], base[1] + wave * 30, base[2]);
-			t.cellColor(50, 28, 12);
-			t.rect(2, 2);
-			t.pop();
-		}
+	const left = -Math.floor(cols / 2);
+	const top = -Math.floor(rows / 2);
+	const quiltH = rows - 12;
+	const quiltY = top + 12 + (quiltH - 1) / 2;
+
+	t.background(235, 228, 205);
+	for (let col = left + 4, band = 0; col < left + cols - 2; col += 8, band++) {
+		const isAqua = band % 2 === 0;
+		const fg = isAqua ? [98, 182, 194] : [215, 138, 118];
+		const bg = isAqua ? [156, 234, 239] : [255, 196, 176];
+		drawRect(col, quiltY, 5, quiltH, isAqua ? '~' : '+', fg, bg);
 	}
-	blendLayer.draw(() => {
-		t.clear();
-		for (let ring = 0; ring < 4; ring++) {
-			for (let i = 0; i < 20; i++) {
-				const angle = i * 18 + ring * 14 - t.frameCount * 1.1;
-				const radius = 6 + ring * 4 + Math.cos(time * 2 + i) * 2;
-				t.push();
-				t.rotateZ(angle);
-				t.translate(radius, Math.sin(time + ring) * 2);
-				t.char(ring % 2 ? 'X' : '#');
-				t.charColor(...accent);
-				t.cellColor(12, 25 + ring * 20, 58 + ring * 12);
-				t.rect(4, 2);
-				t.pop();
-			}
-		}
-	});
+});
+
+blendLayer.draw(() => {
+	const rows = blendLayer.grid.rows;
+	const top = -Math.floor(rows / 2);
+	const safeTop = top + 12;
+	const centerY = Math.round((safeTop + top + rows) / 2);
+	const yTop = Math.max(safeTop, centerY - 7);
+	const yBot = centerY + 7;
+	const glide = Math.round(Math.sin(t.frameCount * 0.03) * 8);
+
+	t.clear();
+	blendLayer.blendMode(state.multiply ? t.BLEND_MULTIPLY : t.BLEND_NORMAL);
+	blendLayer.opacity(1.0);
+
+	t.char('/');
+	t.charColor(35, 165, 205);
+	t.cellColor(75, 215, 245);
+	t.triangle(-13 + glide, yTop, -5 + glide, yTop, 7 + glide, yBot);
+	t.triangle(-13 + glide, yTop, 7 + glide, yBot, -1 + glide, yBot);
+
+	t.char('\\');
+	t.charColor(215, 145, 32);
+	t.cellColor(255, 195, 70);
+	t.triangle(5 - glide, yTop, 13 - glide, yTop, 1 - glide, yBot);
+	t.triangle(5 - glide, yTop, 1 - glide, yBot, -7 - glide, yBot);
 });
 
 labelLayer.draw(() => {
+	const { cols, rows } = labelLayer.grid;
+	const left = -Math.floor((cols - 1) / 2);
+	const top = -Math.floor(rows / 2);
+	const lines = [
+		['TEXTMODIFIER.BLEND_MULTIPLY', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SUBTRACTIVE INK FILTER', [140, 210, 255]],
+		['Cyan and amber bars dye the pastel', [140, 160, 190]],
+		['columns into rich stained glass.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`BLEND: ${state.multiply ? 'MULTIPLY' : 'NORMAL'}`, [140, 255, 200]],
+		['CLICK/SPACE: TOGGLE MULT / NORMAL', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BLEND_MULTIPLY', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: MULTIPLY SHADE', x, y++, 100, 220, 255);
-	drawText('Overlap darkens the base.', x, y++, 140, 160, 190);
-	drawText('Color stays tied to below.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawRect(left + 20.5, top + 6.5, 38, lines.length + 2, ' ', [6, 10, 22], [6, 10, 22]);
+	t.printAlign('left', 'top');
+	for (let row = 0; row < lines.length; row++) {
+		t.charColor(lines[row][1][0], lines[row][1][1], lines[row][1][2]);
+		t.print(lines[row][0], left + 3, top + 3 + row);
+	}
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

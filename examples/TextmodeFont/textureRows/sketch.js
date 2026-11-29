@@ -4,65 +4,89 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let activeRow = 0;
+let autoRide = true;
 
-const RAMP = ' .:-=+*#%@';
-const labelLayer = t.layers.add();
+function stepRow(delta) {
+	const atlasRows = t.font.textureRows || 1;
+	autoRide = false;
+	activeRow = (activeRow + delta + atlasRows) % atlasRows;
+}
+t.keyPressed((e) => {
+	if (e.key === 'ArrowDown') stepRow(1);
+	else if (e.key === 'ArrowUp') stepRow(-1);
+	else if (e.key === ' ') autoRide = !autoRide;
+});
+t.mouseClicked(() => stepRow(1));
 
 t.draw(() => {
-	t.background(16, 6, 12);
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.04;
-	const texRows = t.font.textureRows || 16;
-
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const rowIndex = Math.abs(y) % texRows;
-			const normRow = rowIndex / texRows;
-			const wave = Math.cos(rowIndex * 0.5 + x * 0.15 + tm);
-			const norm = (wave + 1) * 0.5;
-
-			const idx = Math.floor(norm * (RAMP.length - 1));
-			t.push();
-			t.translate(x, y);
-			t.charColor(Math.floor(240 - normRow * 100), Math.floor(60 + normRow * 180), Math.floor(160 + norm * 80));
-			t.cellColor(Math.floor(24 + normRow * 20), Math.floor(6 + norm * 15), Math.floor(15 + normRow * 15));
-			t.char(RAMP[idx]);
-			t.point();
-			t.pop();
+	t.background(8, 16, 12);
+	const atlasCols = t.font.textureColumns;
+	const atlasRows = t.font.textureRows;
+	const glyphs = t.font.characters;
+	if (!atlasCols || !atlasRows || !glyphs.length) return;
+	if (autoRide) activeRow = Math.floor(t.frameCount / 40) % atlasRows;
+	activeRow = ((activeRow % atlasRows) + atlasRows) % atlasRows;
+	const caseTop = -Math.floor(t.grid.rows / 2) + 11;
+	const visibleRows = Math.min(atlasRows, Math.max(5, t.grid.rows - 15));
+	const startRow = Math.max(0, Math.min(atlasRows - visibleRows, activeRow - Math.floor(visibleRows / 2)));
+	const shownCols = Math.min(atlasCols, Math.max(8, Math.floor((t.grid.cols - 12) / 2)));
+	const lanternCol = Math.floor(t.frameCount * 0.25) % shownCols;
+	const caseLeft = -Math.floor((shownCols * 2 + 10) / 2);
+	t.printAlign('left', 'top');
+	for (let s = 0; s < visibleRows; s++) {
+		const row = startRow + s;
+		const y = caseTop + s;
+		const act = row === activeRow;
+		t.charColor(act ? 80 : 135, act ? 255 : 92, act ? 170 : 60);
+		t.cellColor(act ? 14 : 26, act ? 56 : 18, act ? 36 : 12);
+		t.print(`${act ? '[>]' : ' | '} R${String(row).padStart(2, '0')} `, caseLeft, y);
+		for (let col = 0; col < shownCols; col++) {
+			const idx = row * atlasCols + col;
+			const raw = idx < glyphs.length ? glyphs[idx].character : ' ';
+			const ch = raw === '\n' || raw === '\r' || raw === '\t' ? ' ' : raw;
+			const hit = act && col === lanternCol;
+			t.charColor(hit ? 10 : act ? 185 : 200, hit ? 24 : act ? 255 : 175, hit ? 16 : act ? 215 : 135);
+			t.cellColor(hit ? 80 : act ? 16 : 18, hit ? 245 : act ? 60 : 22, hit ? 160 : act ? 38 : 16);
+			t.print(ch + ' ', caseLeft + 9 + col * 2, y, { markup: false });
 		}
 	}
+	const first = activeRow * atlasCols;
+	t.charColor(80, 245, 160);
+	t.cellColor(8, 16, 12);
+	t.print(`SHELF ${activeRow}: SLOTS ${first}..${first + atlasCols - 1}`, caseLeft, caseTop + visibleRows + 1);
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODEFONT.TEXTUREROWS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: ATLAS SHELF ROW COUNT', [140, 210, 255]],
+		['Each row stores one glyph shelf.', [140, 160, 190]],
+		[`ROWS: ${t.font.textureRows} | SHELF ROW: ${activeRow}`, [140, 255, 200]],
+		['UP/DOWN/CLICK: ROW | SPACE: AUTO', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const texRows = t.font.textureRows;
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODEFONT.TEXTUREROWS', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: ATLAS TEXTURE ROWS', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Number of vertical atlas slots.', x, y++);
-	t.print('Determines atlas UV row layout.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`TEXTURE ROWS: ${texRows}`, x, y++);
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + 18.5, top + 2 + (rows.length + 1) / 2);
+	t.rect(38, rows.length + 2);
 	t.pop();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

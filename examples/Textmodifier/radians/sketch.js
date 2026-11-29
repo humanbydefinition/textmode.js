@@ -4,70 +4,92 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let angle = 0;
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let degrees = 0;
+let radians = 0;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
-function drawPoint(x, y) {
+	t.cellColor(6, 10, 22);
 	t.push();
-	t.translate(x, y);
-	t.point();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
-
 t.draw(() => {
-	t.background(7, 9, 18);
-	angle = (t.frameCount * 2 + t.mouse.x * 2) % 360;
-	const radians = t.radians(angle);
-
-	t.char('.');
-	t.charColor(45, 55, 86);
-	for (let r = 3; r <= 9; r += 3) t.ellipse(r * 2, r * 2);
-
-	for (let i = 0; i < 10; i++) {
-		const a = radians + i * 0.45;
-		const radius = 3 + i * 0.65;
-		const x = Math.cos(a) * radius;
-		const y = Math.sin(a) * radius;
-		const fade = t.map(i, 0, 9, 255, 80);
-		t.char(i === 0 ? '@' : '+');
-		t.charColor(120, fade, 255 - i * 10);
-		drawPoint(x, y);
+	t.background(6, 11, 18);
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const dialTop = -halfHeight + 14;
+	const dialBottom = halfHeight - 1;
+	const radius = Math.max(5, Math.min(halfWidth - 6, Math.floor((dialBottom - dialTop) / 2)));
+	const centerY = dialTop + Math.floor((dialBottom - dialTop) / 2);
+	// The dial advances on its own; the pointer shifts the angle.
+	const pointerDegrees = t.degrees(t.atan2(t.mouse.y - centerY, t.mouse.x));
+	const pointerOffset = Number.isFinite(pointerDegrees) ? pointerDegrees : 0;
+	degrees = (t.frameCount * 1.2 + pointerOffset + 360) % 360;
+	radians = t.radians(degrees);
+	// The rim brightens up to the current degree; every tenth tick steps out.
+	for (let rimDegrees = 0; rimDegrees < 360; rimDegrees += 3) {
+		const rimRadians = t.radians(rimDegrees);
+		const rimRadius = rimDegrees % 30 === 0 ? radius + 1 : radius;
+		const rimColor = rimDegrees <= degrees ? [90, 200, 170] : [30, 54, 80];
+		t.charColor(rimColor[0], rimColor[1], rimColor[2]);
+		t.print('.', Math.round(t.cos(rimRadians) * rimRadius), centerY + Math.round(t.sin(rimRadians) * rimRadius));
 	}
 
+	const tipX = Math.round(t.cos(radians) * radius);
+	const tipY = Math.round(t.sin(radians) * radius);
+	// cos gives the x leg and sin the y leg; rotate() takes raw degrees.
 	t.push();
-	t.rotate(angle);
-	t.char('>');
-	t.charColor(255, 220, 120);
-	t.line(0, 0, 10, 0);
+	t.translate(0, centerY);
+	t.charColor(38, 56, 84);
+	t.char('.');
+	t.line(-radius, 0, radius, 0);
+	t.line(0, -radius, 0, radius);
+	t.charColor(56, 104, 146);
+	t.line(tipX, 0, tipX, tipY);
+	t.line(0, tipY, tipX, tipY);
+	t.rotate(degrees);
+	t.charColor(255, 200, 110);
+	t.char('=');
+	t.line(0, 0, radius - 1, 0);
+	t.char('*');
+	t.charColor(255, 240, 190);
+	t.translate(radius, 0);
+	t.point();
 	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.RADIANS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: DEGREE TO RADIAN', x, y++, 100, 220, 255);
-	drawText('radians() feeds sin and cos.', x, y++, 140, 160, 190);
-	drawText('The spiral uses circular math.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`ANGLE: ${angle.toFixed(1)} DEG`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.RADIANS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: DEGREE TO RADIAN', [140, 210, 255]],
+		['sin() and cos() expect radians.', [140, 160, 190]],
+		['MOVE POINTER TO SHIFT THE ANGLE', [255, 200, 80]],
+		['------------------------------------', [70, 100, 140]],
+		[`DEG ${degrees.toFixed(1)}  RAD ${radians.toFixed(2)}`, [140, 255, 200]],
+		[`COS ${t.cos(radians).toFixed(2)}  SIN ${t.sin(radians).toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

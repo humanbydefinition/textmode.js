@@ -1,75 +1,98 @@
 /**
  * @title TextmodeSource.originalWidth
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
-
-const labelLayer = t.layers.add();
-
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
+const DISPLAY_WIDTHS = [14, 24, 38];
+const canvas = Object.assign(document.createElement('canvas'), { width: 180, height: 64 });
+const ctx = canvas.getContext('2d');
+let widthIndex = 1;
+let smoothCols = 24;
+let drawCols = 24;
 let source = null;
-let disposed = false;
-
-function createImageUrl() {
-	const canvas = document.createElement('canvas');
-	canvas.width = 96;
-	canvas.height = 64;
-	const ctx = canvas.getContext('2d');
-	const gradient = ctx.createLinearGradient(0, 0, 96, 64);
-	gradient.addColorStop(0, '#0ea5e9');
-	gradient.addColorStop(1, '#f59e0b');
-	ctx.fillStyle = gradient;
-	ctx.fillRect(0, 0, 96, 64);
-	ctx.fillStyle = '#020617';
-	ctx.fillRect(16, 16, 64, 32);
-	ctx.fillStyle = '#f8fafc';
-	ctx.fillRect(28, 26, 40, 12);
-	return canvas.toDataURL();
+const stepWidth = (delta) => {
+	widthIndex = (widthIndex + delta + DISPLAY_WIDTHS.length) % DISPLAY_WIDTHS.length;
+};
+function paintAlpinePanorama(seconds) {
+	const sky = ctx.createLinearGradient(0, 0, 0, 50);
+	sky.addColorStop(0, '#0c0e1a');
+	sky.addColorStop(1, '#ffaf5f');
+	ctx.fillStyle = sky;
+	ctx.fillRect(0, 0, 180, 64);
+	ctx.fillStyle = '#fff0b8';
+	ctx.beginPath();
+	ctx.arc(90 + Math.sin(seconds * 0.4) * 18, 34, 9, 0, Math.PI * 2);
+	ctx.fill();
+	const peaks = [44, 24, 36, 16, 32, 14, 34, 20, 42];
+	ctx.fillStyle = '#ebf5ff';
+	ctx.beginPath();
+	ctx.moveTo(0, 52);
+	for (let i = 0; i < peaks.length; i++) ctx.lineTo(i * 22.5, peaks[i]);
+	ctx.lineTo(180, 52);
+	ctx.fill();
+	ctx.fillStyle = '#ffaf5f';
+	ctx.fillRect(0, 52, 180, 3);
 }
-
-function configureSource(value) {
-	value.characters(' .:-=+*#%@');
-	value.charColorMode('sampled');
-	value.cellColorMode('fixed');
-}
-
-t.setup(async () => {
-	source = await t.loadImage(createImageUrl());
-	configureSource(source);
+t.setup(() => (source = t.createTexture(canvas).characters(' .:-=+*#%@').cellColor(12, 14, 26)));
+t.mouseClicked(() => stepWidth(1));
+t.keyPressed((e) => {
+	if (e.key === ' ' || e.key === 'ArrowRight') stepWidth(1);
+	else if (e.key === 'ArrowLeft') stepWidth(-1);
 });
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
 t.draw(() => {
-	t.background(5, 8, 18);
-	if (!source || disposed) return;
-	t.image(source, Math.floor(t.grid.cols * 0.55), Math.floor(t.grid.rows * 0.55));
+	t.background(12, 14, 26);
+	if (!source) return;
+	paintAlpinePanorama(t.secs);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const viewH = Math.max(7, Math.min(14, t.grid.rows - 18));
+	smoothCols += (Math.min(DISPLAY_WIDTHS[widthIndex], t.grid.cols - 8) - smoothCols) * 0.16;
+	drawCols = Math.max(10, Math.round(smoothCols));
+	t.translate(0, safeTop + Math.floor(viewH / 2) + 1);
+	t.image(source, drawCols, viewH);
+	t.resetMatrix();
+	const leftEdge = -Math.floor(drawCols / 2) - 2;
+	t.printAlign('left', 'top');
+	t.cellColor(12, 14, 26);
+	t.charColor(235, 190, 95);
+	for (let r = 0; r < viewH; r++) {
+		t.print(r === 0 || r === viewH - 1 ? '+' : '[', leftEdge, safeTop + 1 + r);
+		t.print(r === 0 || r === viewH - 1 ? '+' : ']', leftEdge + drawCols + 3, safeTop + 1 + r);
+	}
+	const span = Math.min(20, Math.max(8, t.grid.cols - 22));
+	const barLeft = -Math.floor((span + 16) / 2);
+	const fill = Math.max(2, Math.round((drawCols / 38) * span));
+	const bar = '#'.repeat(fill) + '.'.repeat(span - fill);
+	t.charColor(255, 175, 95);
+	t.print(`DRAWN:${String(drawCols).padStart(2, ' ')} COLS [${bar}]`, barLeft, safeTop + viewH + 3);
+	t.charColor(140, 255, 200);
+	t.print(`ORIG :${source.originalWidth} PX  [${'='.repeat(span)}]`, barLeft, safeTop + viewH + 5);
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODESOURCE.ORIGINALWIDTH', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SOURCE SETTINGS', x, y++, 100, 220, 255);
-	drawText('Image source conversion API.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	const w = source ? source.originalWidth : 0;
-	drawText(`ORIG W: ${w}`, x, y++, 140, 255, 180);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('TEXTMODESOURCE.ORIGINALWIDTH', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('CONCEPT: ALPINE TELEPHOTO FINDER', left + 3, top + 5);
+	t.charColor(140, 160, 190);
+	t.print('originalWidth stays 180 px on zoom.', left + 3, top + 6);
+	t.charColor(140, 255, 200);
+	t.print(`ORIG: ${source ? source.originalWidth : 180} PX | DRAWN: ${drawCols} COLS`, left + 3, top + 7);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE/ARROWS: STEP WIDTH', left + 3, top + 8);
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(getFontSize());
+	labelLayer.fontSize(getFontSize());
 });

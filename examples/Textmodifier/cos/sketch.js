@@ -4,61 +4,95 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let phase = 0;
-let sample = 0;
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let cosValue = 0;
 
 t.draw(() => {
-	t.background(5, 8, 15);
-	phase = t.frameCount * 0.045;
-	sample = t.cos(phase);
-	const rings = 9;
+	t.background(17, 6, 20);
+	const { cols, rows } = t.grid;
+	const radius = Math.min(cols * 0.26, (rows - 18) / 2, 13);
+	const centerX = Math.min(cols * 0.16, 8);
+	const centerY = Math.floor(rows * 0.04);
+	const axisY = centerY + radius + 2;
+	const phase = t.frameCount * 0.025;
+	// cos returns only the horizontal offset of the orbiting point.
+	cosValue = t.cos(phase);
+	const pointX = centerX + cosValue * radius;
+	const pointY = centerY + t.sin(phase) * radius;
 
-	for (let i = rings; i >= 1; i--) {
-		const wave = t.norm(t.cos(phase + i * 0.45), -1, 1);
-		const rx = 2 + i * 3 + wave * 3;
-		const ry = 1 + i * 1.2 + wave * 2;
+	t.char('.');
+	t.charColor(122, 62, 132);
+	for (let i = 0; i < 60; i++) {
+		const orbitAngle = (i / 60) * Math.PI * 2;
 		t.push();
-		t.char(i % 2 === 0 ? '.' : '+');
-		t.charColor(70 + wave * 140, 120 + wave * 90, 230);
-		t.ellipse(rx, ry);
+		t.translate(centerX + t.cos(orbitAngle) * radius, centerY + t.sin(orbitAngle) * radius);
+		t.point();
 		t.pop();
 	}
-
+	// The radius reaches the point; its shadow lands on the axis below.
+	t.char('-');
+	t.charColor(88, 82, 120);
+	t.line(centerX, centerY, pointX, pointY);
+	t.char('-');
+	t.charColor(96, 130, 150);
+	t.line(centerX - radius, axisY, centerX + radius, axisY);
+	t.char('|');
+	t.line(pointX, pointY, pointX, axisY);
+	t.char('=');
+	t.charColor(110, 255, 190);
+	t.lineWeight(4);
+	t.line(centerX, axisY, pointX, axisY);
+	t.lineWeight(1);
+	t.char('#');
+	t.charColor(255, 214, 110);
 	t.push();
-	t.translate(t.round(sample * 18), 0);
+	t.translate(pointX, axisY);
+	t.rect(1, 2);
+	t.pop();
 	t.char('@');
-	t.charColor(255, 215, 110);
+	t.charColor(255, 190, 120);
+	t.push();
+	t.translate(pointX, pointY);
 	t.point();
 	t.pop();
 });
 
-labelLayer.draw(() => {
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
 	t.clear();
-	const left = -t.floor(t.grid.cols / 2);
-	const top = -t.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.COS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: PHASED BREATHING', x, y++, 100, 220, 255);
-	drawText('cos() starts at 1, then cycles.', x, y++, 140, 160, 190);
-	drawText('Rings expand by cosine phase.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`COS: ${sample.toFixed(2)}`, x, y++, 220, 230, 255);
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+labelLayer.draw(() => {
+	drawLabel([
+		['TEXTMODIFIER.COS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SHADOW OF A CIRCLE', [140, 210, 255]],
+		['cos projects the radius on one axis.', [140, 160, 190]],
+		['The radius swings, the shadow slides.', [140, 160, 190]],
+		[`COS ${cosValue.toFixed(2)}  OUTPUT RANGE -1..1`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

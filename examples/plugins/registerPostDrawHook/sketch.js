@@ -1,81 +1,86 @@
 /**
  * @title plugins.TextmodePluginContext.on (postDraw)
  */
-let postDrawFrame = 0;
+let presentedFrames = 0;
 
-const vignettePlugin = {
-	name: 'vignette-post',
-	install(textmodifier, context) {
+// postDraw runs after the frame is presented, so its state lands in the next frame.
+const frameCounterPlugin = {
+	name: 'frame-counter',
+	install(_textmodifier, context) {
 		context.on('postDraw', () => {
-			postDrawFrame++;
+			presentedFrames += 1;
 		});
 	},
 };
-
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
-	plugins: [vignettePlugin],
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+	plugins: [frameCounterPlugin],
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
+function petalGlyph(level) {
+	if (level > 0.7) return '@';
+	if (level > 0.4) return '*';
+	if (level > 0.2) return '+';
+	return '.';
+}
 
 t.draw(() => {
 	t.background(6, 10, 20);
-	const cols = t.grid.cols;
-	const rows = t.grid.rows;
-	const left = -Math.floor((cols - 1) / 2);
-	const right = left + cols - 1;
-	const top = -Math.floor(rows / 2);
-	const bottom = top + rows - 1;
-	const tm = t.frameCount * 0.05;
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	// The hook stepped presentedFrames after the previous frame.
+	const time = presentedFrames * 0.05;
 
-	for (let y = top; y <= bottom; y++) {
-		for (let x = left; x <= right; x++) {
-			const dist = Math.hypot(x, y);
+	for (let y = -halfHeight; y <= halfHeight; y += 1) {
+		for (let x = -halfWidth; x <= halfWidth; x += 1) {
+			const distance = Math.hypot(x, y);
 			const angle = Math.atan2(y, x);
-			const pattern = Math.sin(dist * 0.3 - tm * 2) * Math.cos(angle * 6);
-			const norm = (pattern + 1) * 0.5;
+			const petal = Math.sin(distance * 0.3 - time * 2) * Math.cos(angle * 6);
+			const level = (petal + 1) / 2;
 
-			const charKey = norm > 0.7 ? '@' : norm > 0.4 ? '*' : norm > 0.2 ? '+' : '.';
-
-			t.push();
-			t.translate(x, y);
-			t.charColor(Math.floor(80 + norm * 175), Math.floor(180 + norm * 75), Math.floor(255 - norm * 100));
-			t.cellColor(Math.floor(6 + norm * 12), Math.floor(12 + norm * 14), Math.floor(28 + norm * 18));
-			t.char(charKey);
-			t.point();
-			t.pop();
+			t.charColor(Math.floor(80 + level * 175), Math.floor(180 + level * 75), Math.floor(255 - level * 100));
+			t.cellColor(Math.floor(6 + level * 12), Math.floor(12 + level * 14), Math.floor(28 + level * 18));
+			t.print(petalGlyph(level), x, y);
 		}
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('PLUGINS.REGISTERPOSTDRAWHOOK', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: FRAME-END VIGNETTE OVERLAY', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Executes at the very end of the', x, y++);
-	t.print('global t.draw() frame render.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`POST-DRAW FRAMES: ${postDrawFrame}`, x, y++);
-	t.pop();
+	drawLabel([
+		['PLUGINCONTEXT.ON (POSTDRAW)', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['HOOK STEPS THE NEXT FRAME', [140, 210, 255]],
+		['Runs after the frame is presented;', [140, 160, 190]],
+		['the next frame reads its count.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`FRAMES PRESENTED: ${presentedFrames % 10000}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

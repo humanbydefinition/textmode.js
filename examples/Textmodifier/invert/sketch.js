@@ -1,61 +1,72 @@
 /**
  * @title Textmodifier.invert
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+const MODES = ['RIGHT ONLY', 'ALL INVERT', 'LEFT ONLY', 'NONE'];
+let modeIndex = 0;
+
+function cycleMode() {
+	modeIndex = (modeIndex + 1) % MODES.length;
+}
+t.mouseClicked(cycleMode);
+t.keyPressed((event) => {
+	if (event.key === ' ') cycleMode();
 });
-
-const labelLayer = t.layers.add();
-
+function drawCrest(centerX, topY, inverted, scanRow) {
+	t.cellColor(24, 48, 72);
+	t.charColor(245, 236, 210);
+	t.invert(inverted);
+	for (let row = 0; row < 10; row++) {
+		let line = '';
+		for (let col = 0; col < 14; col++) {
+			const dist = Math.abs(col - 6.5) + Math.abs(row - 4.5) * 1.4;
+			if (row === scanRow) line += '=';
+			else if (dist < 4) line += '#';
+			else if (dist < 7) line += '+';
+			else line += ':';
+		}
+		t.print(line, centerX - 7, topY + row);
+	}
+	t.invert(false);
+	t.cellColor(12, 14, 20);
+	t.charColor(inverted ? 255 : 140, inverted ? 200 : 210, inverted ? 80 : 255);
+	t.print(inverted ? '[ INVERT: TRUE  ]' : '[ INVERT: FALSE ]', centerX - 8, topY + 11);
+}
 t.draw(() => {
-	t.background(10, 12, 24);
-
-	const count = 15;
-	for (let i = 0; i < count; i++) {
-		t.push();
-		t.translate((i - (count - 1) / 2) * 5, 0);
-
-		const shouldInvert = (i + Math.floor(t.frameCount / 25)) % 2 === 0;
-		t.invert(shouldInvert);
-
-		t.charColor(255, 100, 100);
-		t.cellColor(0, 50, 100);
-		t.char('█');
-		t.rect(4, 18);
-		t.pop();
+	t.background(12, 14, 20);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 12;
+	const scanRow = Math.floor(t.frameCount * 0.16) % 10;
+	const invertLeft = modeIndex === 1 || modeIndex === 2;
+	const invertRight = modeIndex === 0 || modeIndex === 1;
+	drawCrest(-10, safeTop + 2, invertLeft, scanRow);
+	drawCrest(10, safeTop + 2, invertRight, scanRow);
+});
+labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODIFIER.INVERT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SPLIT LITHOGRAPH PROOF', [140, 210, 255]],
+		['invert() swaps glyph and cell colors.', [140, 160, 190]],
+		['INVERT REGION: ' + MODES[modeIndex], [140, 255, 200]],
+		['CLICK OR SPACE: CYCLE PROOF MODE', [255, 200, 80]],
+	];
+	t.clear();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let index = 0; index < rows.length; index++) {
+		t.charColor(...rows[index][1]);
+		t.print(rows[index][0], left + 3, top + 3 + index);
 	}
 });
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const invertActive = Math.floor(t.frameCount / 25) % 2 === 0;
-
-	drawText('TEXTMODIFIER.INVERT', x, y++, 255, 100, 100);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: CHROMA CHANNEL INVERSION', x, y++, 100, 220, 255);
-	drawText('Swaps char and cell colors.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	const state = invertActive ? 'INVERTED' : 'STANDARD';
-	drawText(`INVERT: ${state}`, x, y++, 120, 205, 255);
-	drawText('RECTS: 15', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('t.invert(shouldInvert)', x, y++, 100, 220, 140);
-});
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(cellSize());
+	for (const layer of t.layers.all) layer.fontSize(cellSize());
 });

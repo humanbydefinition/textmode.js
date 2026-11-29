@@ -1,88 +1,92 @@
 /**
  * @title TextmodeTileset.rows
  */
-const T64_URL = 'https://littlebitspace.com/resources/fonts/T64.png';
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
+const ROOK = 'https://cdn.jsdelivr.net/gh/humanbydefinition/textmode.js@main/examples/assets/rookbyquintinstokes.png';
+const COUNTS = [9, 16, 25, 36];
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const tileLayer = t.layers.add({ fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
+let [tileset, packIndex] = [null, 1];
+
+async function loadBoard(idx) {
+	packIndex = (idx + COUNTS.length) % COUNTS.length;
+	const [fs, count] = [getFontSize(), COUNTS[packIndex]];
+	tileset = await tileLayer.loadTileset({ source: ROOK, columns: 16, rows: 16, count, fontSize: fs });
+	tileLayer.fontSize(fs);
+}
+function boardLayout() {
+	const [cols, rows] = [tileset.columns, tileset.rows];
+	const colStep = 2;
+	const rowStep = rows >= 6 ? 2 : 3;
+	const slatW = cols * colStep + 1;
+	const safeTop = -Math.floor(t.grid.rows / 2) + 12;
+	const availH = Math.floor((t.grid.rows - 1) / 2) - 2 - safeTop;
+	const startY = safeTop + Math.max(1, Math.floor((availH - rows * rowStep) / 2));
+	const startX = -Math.floor(slatW / 2);
+	return { cols, rows, colStep, rowStep, slatW, startX, startY };
+}
+t.setup(() => loadBoard(1));
+t.mouseClicked(() => loadBoard(packIndex + 1));
+t.keyPressed((e) => {
+	if (e.key === ' ' || e.key === 'ArrowUp') loadBoard(packIndex - 1);
+	else if (e.key === 'ArrowDown') loadBoard(packIndex + 1);
 });
-
-const labelLayer = t.layers.add();
-let tileset = null;
-
-t.setup(async () => {
-	tileset = await t.loadTileset({ source: T64_URL, columns: 16, rows: 16, count: 256, fontSize: 16 });
-});
-
 t.draw(() => {
-	t.background(24, 10, 16);
+	t.background(18, 19, 24);
 	if (!tileset) return;
-
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.05;
-	const chars = tileset.characters;
-	const numRows = tileset.rows;
-
-	for (let y = -hh; y <= hh; y++) {
-		const rowIndex = Math.abs(y) % numRows;
-
-		for (let x = -hw; x <= hw; x++) {
-			const wave = Math.sin(rowIndex * 0.4 + x * 0.12 - tm * 2);
-			const norm = (wave + 1) * 0.5;
-
-			const isCrest = Math.abs(wave) > 0.82;
-			const charIdx = Math.floor(Math.abs(rowIndex * 16 + x + tm * 8) % (chars.length || 1));
-			const charKey = isCrest ? '*' : chars[charIdx] ? chars[charIdx].character : '.';
-
-			t.push();
-			t.translate(x, y);
-			t.charColor(
-				isCrest ? 255 : Math.floor(180 + norm * 60),
-				isCrest ? 210 : Math.floor(90 + norm * 90),
-				isCrest ? 90 : Math.floor(40 + norm * 60)
-			);
-			t.cellColor(
-				isCrest ? 45 : Math.floor(12 + norm * 15),
-				isCrest ? 20 : Math.floor(4 + norm * 10),
-				isCrest ? 10 : Math.floor(8 + norm * 10)
-			);
-			t.char(charKey);
-			t.point();
-			t.pop();
-		}
+	const { cols, rows, rowStep, slatW, startX, startY } = boardLayout();
+	const activeRow = Math.floor(t.secs * 1.4) % rows;
+	const total = tileset.characters.length;
+	t.printAlign('left', 'top');
+	for (let r = 0; r < rows; r++) {
+		const lit = r === activeRow;
+		const ry = startY + r * rowStep;
+		const rowCount = Math.min(cols, Math.max(0, total - r * cols));
+		t.cellColor(18, 19, 24);
+		t.charColor(lit ? 255 : 140, lit ? 195 : 155, lit ? 75 : 175);
+		t.print(lit ? `>R${r}` : ` R${r}`, startX - 4, ry, { markup: false });
+		t.print(`${rowCount}T`, startX + slatW + 1, ry);
+		t.cellColor(lit ? 58 : 30, lit ? 40 : 33, lit ? 18 : 42);
+		t.print(' '.repeat(slatW), startX, ry);
 	}
 });
-
-labelLayer.draw(() => {
+tileLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
 	if (!tileset) return;
-	const numRows = tileset.rows;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODETILESET.ROWS', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: SEISMIC GEOLOGICAL STRATA', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Maps tileset atlas row count.', x, y++);
-	t.print('Structures horizontal grid strata.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(255, 210, 90);
-	t.print(`ATLAS ROWS: ${numRows}`, x, y++);
-	t.pop();
+	const { cols, rows, colStep, rowStep, startX, startY } = boardLayout();
+	const activeRow = Math.floor(t.secs * 1.4) % rows;
+	const chars = tileset.characters;
+	for (let i = 0; i < chars.length; i++) {
+		const c = i % cols;
+		const r = Math.floor(i / cols);
+		const lit = r === activeRow;
+		t.cellColor(0, 0, 0, 0);
+		t.charColor(lit ? 255 : 195, lit ? 225 : 210, lit ? 110 : 230);
+		t.print(chars[i].character, startX + 1 + c * colStep, startY + r * rowStep);
+	}
 });
-
+labelLayer.draw(() => {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const [cols, rowsCnt] = tileset ? [tileset.columns, tileset.rows] : [0, 0];
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.print((' '.repeat(38) + '\n').repeat(8).slice(0, -1), left + 2, top + 2);
+	const put = (r, txt, c) => {
+		t.charColor(...c);
+		t.print(txt, left + 3, top + 3 + r, { markup: false });
+	};
+	put(0, 'TEXTMODETILESET.ROWS', [120, 240, 180]);
+	put(1, '------------------------------------', [70, 100, 140]);
+	put(2, 'CONCEPT: SPLIT-FLAP DEPARTURE BOARD', [140, 210, 255]);
+	put(3, 'rows = packed atlas row count.', [140, 160, 190]);
+	put(4, `ROWS: ${rowsCnt} | COLS: ${cols} | COUNT: ${COUNTS[packIndex]}`, [140, 255, 200]);
+	put(5, 'CLICK, SPACE OR ARROWS: CYCLE PACK', [255, 200, 80]);
+});
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fs = getFontSize();
+	t.fontSize(fs);
+	for (const layer of t.layers.all) layer.fontSize(fs);
 });

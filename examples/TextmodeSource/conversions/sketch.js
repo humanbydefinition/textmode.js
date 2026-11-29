@@ -1,115 +1,100 @@
 /**
  * @title TextmodeSource.conversions
- * @author codex
- * @description Applies an ordered multi-tier conversion stack mapping distinct brightness intervals to custom glyph sets.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
 
-const labelLayer = t.layers.add({ fontSize: 16 }),
-	cursor = { x: 0, y: 0 };
-const layers = [
-	{ z: 0.45, s: 0.6, p: 0 },
-	{ z: 0.75, s: 0.85, p: 2.1 },
-	{ z: 1.1, s: 1.15, p: 4.2 },
+const makeBand = (brightnessStart, brightnessEnd, characters, charColor, cellColor) => ({
+	mode: 'brightness',
+	brightnessStart,
+	brightnessEnd,
+	characters,
+	charColor,
+	cellColor,
+});
+const BANDS = [
+	makeBand(0, 85, '.:-', [95, 180, 255], [8, 18, 36]),
+	makeBand(86, 170, '=+*', [75, 235, 150], [10, 28, 22]),
+	makeBand(171, 255, '#%@', [255, 210, 85], [96, 18, 28]),
 ];
-let source = null,
-	repulse = false;
+const STACKS = [BANDS, [BANDS[0]], [BANDS[1]], [BANDS[2]]];
+const NAMES = ['ALL 3 BANDS', 'DRIZZLE (0..85)', 'RAIN (86..170)', 'STORM CORE (171..255)'];
+const TAGS = ['0-85 DRIZ', '86-170 RAIN', '171+ CORE'];
+const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 80 });
+const ctx = canvas.getContext('2d');
+let source = null;
+let presetIndex = 0;
 
-function step(s, e, ch, col) {
-	return {
-		mode: 'brightness',
-		brightnessStart: s,
-		brightnessEnd: e,
-		characters: ch,
-		charColorMode: 'fixed',
-		charColor: col,
-		cellColorMode: 'fixed',
-		cellColor: '#00000000',
-	};
+function stepPreset(delta) {
+	presetIndex = (presetIndex + delta + STACKS.length) % STACKS.length;
+	if (source) source.conversions(STACKS[presetIndex]);
 }
-
-function createTexture() {
-	const c = document.createElement('canvas');
-	c.width = c.height = 128;
-	const ctx = c.getContext('2d'),
-		grad = ctx.createRadialGradient(64, 52, 4, 64, 52, 56);
-	grad.addColorStop(0, '#fff');
-	grad.addColorStop(0.35, '#999');
-	grad.addColorStop(0.7, '#383838');
-	grad.addColorStop(1, '#000');
-	ctx.fillStyle = '#000';
-	ctx.fillRect(0, 0, 128, 128);
-	ctx.fillStyle = grad;
+function paintDopplerRadar(seconds) {
+	ctx.clearRect(0, 0, 128, 80);
+	ctx.fillStyle = '#122238';
 	ctx.beginPath();
-	ctx.arc(64, 52, 56, 0, Math.PI * 2);
+	ctx.arc(64, 40, 36, 0, Math.PI * 2);
 	ctx.fill();
-	ctx.strokeStyle = '#ccc';
-	ctx.strokeRect(48, 36, 32, 32);
-	return c.toDataURL();
+	const cx = 64 + Math.sin(seconds * 0.7) * 20;
+	const cy = 40 + Math.cos(seconds * 0.55) * 10;
+	const cloud = ctx.createRadialGradient(cx, cy, 2, cx, cy, 30);
+	cloud.addColorStop(0, '#ffffff');
+	cloud.addColorStop(0.5, '#999999');
+	cloud.addColorStop(1, 'rgba(30, 30, 30, 0)');
+	ctx.fillStyle = cloud;
+	ctx.fillRect(cx - 30, cy - 30, 60, 60);
 }
-
-t.setup(async () => {
-	source = await t.loadImage(createTexture());
-	source.conversions([
-		step(20, 85, ' ~-', '#1e78dc'),
-		step(86, 170, '=_+', '#28e6be'),
-		step(171, 255, '*#', '#c8fff5'),
-	]);
+t.setup(() => {
+	source = t.createTexture(canvas).charColorMode('fixed').conversions(STACKS[presetIndex]);
 });
-
-t.mouseClicked(() => {
-	repulse = !repulse;
+t.mouseClicked(() => stepPreset(1));
+t.keyPressed((e) => {
+	if (e.key === ' ' || e.key === 'ArrowRight') stepPreset(1);
+	else if (e.key === 'ArrowLeft') stepPreset(-1);
 });
-
 t.draw(() => {
-	t.background(4, 14, 22);
-	const time = t.secs,
-		cols = t.grid.cols,
-		rows = t.grid.rows;
-	t.push();
-	t.charColor(30, 120, 220);
-	for (let i = 0; i < 8; i++) {
-		t.print(
-			'~',
-			Math.round(Math.sin(time * 0.35 + i * 1.8) * cols * 0.44),
-			Math.round(Math.cos(time * 0.28 + i * 2.4) * rows * 0.4)
-		);
-	}
-	t.pop();
+	t.background(6, 12, 22);
 	if (!source) return;
-	const hasMouse = Number.isFinite(t.mouse.x) && Number.isFinite(t.mouse.y);
-	const tx = hasMouse ? t.mouse.x : Math.sin(time * 0.85) * (cols * 0.24);
-	const ty = hasMouse ? t.mouse.y : Math.cos(time * 0.65) * (rows * 0.2);
-	cursor.x += (tx - cursor.x) * 0.08;
-	cursor.y += (ty - cursor.y) * 0.08;
-	const dir = repulse ? -0.85 : 0.85,
-		bw = Math.max(14, Math.floor(cols * 0.32)),
-		bh = Math.max(10, Math.floor(rows * 0.32));
-	for (let i = 0; i < layers.length; i++) {
-		const l = layers[i];
-		const wx = Math.sin(time * 1.1 + l.p) * (6 * l.z),
-			wy = Math.cos(time * 0.8 + l.p) * (4 * l.z);
-		t.push();
-		t.translate(Math.round(cursor.x * l.z * dir + wx), Math.round(cursor.y * l.z * dir + wy));
-		t.image(source, Math.round(bw * l.s), Math.round(bh * l.s));
-		t.pop();
+	paintDopplerRadar(t.secs);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const radarH = Math.max(8, Math.min(18, Math.floor(t.grid.rows / 2) - safeTop - 4));
+	t.translate(0, safeTop + 1 + Math.floor(radarH / 2));
+	t.image(source, Math.min(Math.round(radarH * 1.8), t.grid.cols - 4), radarH);
+	t.resetMatrix();
+	t.printAlign('center', 'top');
+	t.cellColor(6, 12, 22);
+	for (let i = 0; i < 3; i++) {
+		const active = presetIndex === 0 || presetIndex === i + 1;
+		t.charColor(...(active ? BANDS[i].charColor : [70, 82, 102]));
+		t.print(TAGS[i], (i - 1) * 12, safeTop + radarH + 3, { markup: false });
 	}
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(4, 14, 22, 220);
-	const panel = `[fg=#28e6be]TEXTMODESOURCE.CONVERSIONS[/fg]
-[fg=#1e78dc]DEPTH: 3 ORDERED BRIGHTNESS BANDS[/fg]
-[fg=#c8fff5]MODE: ${repulse ? 'REPULSE' : 'ATTRACT'} (CLICK FLIPS)[/fg]
-[fg=#c8fff5]LO: ~- [30,120]  MID: =_+ [40,230][/fg]
-[fg=#c8fff5]HI: *# [200,255] (DEEP BIOLUME)[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('TEXTMODESOURCE.CONVERSIONS', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('CONCEPT: WEATHER DOPPLER RADAR', left + 3, top + 5);
+	t.charColor(140, 160, 190);
+	t.print('Stacks brightness bands per pass.', left + 3, top + 6);
+	t.charColor(140, 255, 200);
+	t.print('VIEW: ' + NAMES[presetIndex], left + 3, top + 7);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE/ARROWS: CYCLE BANDS', left + 3, top + 8);
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(getFontSize());
+	labelLayer.fontSize(getFontSize());
+});

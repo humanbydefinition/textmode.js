@@ -4,77 +4,77 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+t.perspective(58, 0.1, 4096);
+const camera = t.createCamera();
 
-const labelLayer = t.layers.add();
-let curPos = { x: 0, y: 0, z: 0 };
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-t.setup(() => {
-	t.perspective(58, 0.1, 4096);
-});
-
-function drawMonument(tm, eyeX, eyeY, eyeZ) {
+	t.clear();
+	t.printAlign('left', 'top');
 	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
+function drawMonument(time) {
 	t.ambientLight(60, 80, 120);
-	t.pointLight(255, 220, 160, eyeX, eyeY + 8, eyeZ);
-	t.pointLight(100, 200, 255, Math.sin(tm * 2) * 20, 24, Math.cos(tm * 2) * 20);
+	// The warm light sits above the eye, so the rings stay lit as it orbits.
+	t.pointLight(255, 220, 160, camera.eyeX, camera.eyeY + 8, camera.eyeZ);
+	t.pointLight(100, 200, 255, Math.sin(time * 2) * 20, 24, Math.cos(time * 2) * 20);
 
 	for (let ring = 3; ring >= 1; ring--) {
-		const r = ring * 6;
+		const ringSize = ring * 6;
 		t.push();
 		t.translate(0, (4 - ring) * 3, 0);
 		t.charColor(100 + ring * 40, 200, 255 - ring * 20);
 		t.cellColor(12, 22, 38);
 		t.char('+');
-		t.box(r, 2.5, r);
+		t.box(ringSize, 2.5, ringSize);
 		t.pop();
 	}
-	t.pop();
 }
 
 t.draw(() => {
 	t.background(8, 10, 24);
-	const tm = t.frameCount * 0.03;
+	const time = t.frameCount * 0.03;
+	const eyeX = Math.sin(time) * 30;
+	const eyeY = Math.cos(time * 0.7) * 15 + 10;
+	const eyeZ = Math.cos(time) * 30;
 
-	const eyeX = Math.sin(tm) * 30;
-	const eyeY = Math.cos(tm * 0.7) * 15 + 10;
-	const eyeZ = Math.cos(tm) * 30;
-
-	curPos = { x: eyeX, y: eyeY, z: eyeZ };
-
-	const cam = t.createCamera().setPosition(eyeX, eyeY, eyeZ).lookAt(0, 4, 0);
-
-	t.setCamera(cam);
-	drawMonument(tm, eyeX, eyeY, eyeZ);
+	// setPosition() places the eye on these exact world coordinates.
+	camera.setPosition(eyeX, eyeY, eyeZ).lookAt(0, 4, 0);
+	t.setCamera(camera);
+	drawMonument(time);
 	t.resetCamera();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODECAMERA.SETPOSITION', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: HARMONIC LISSAJOUS ORBIT', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('cam.setPosition(x, y, z) explicitly', x, y++);
-	t.print('sets camera eye world coordinates.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`EYE: [${curPos.x.toFixed(1)}, ${curPos.y.toFixed(1)}, ${curPos.z.toFixed(1)}]`, x, y++);
-	t.pop();
+	drawLabel([
+		['TEXTMODECAMERA.SETPOSITION', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: EYE ON EXPLICIT COORDINATES', [140, 210, 255]],
+		['cam.setPosition(x, y, z) sets the eye', [140, 160, 190]],
+		['to the coordinates given every frame.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`EYE: [${camera.eyeX.toFixed(1)}, ${camera.eyeY.toFixed(1)}, ${camera.eyeZ.toFixed(1)}]`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

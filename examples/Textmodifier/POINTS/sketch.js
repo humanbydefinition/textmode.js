@@ -4,51 +4,73 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const mode = t.POINTS;
-const modeName = 'POINTS';
-const labelLayer = t.layers.add();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	const time = t.frameCount * 0.035;
+	const pointCount = 36;
+	const halfCols = t.grid.cols / 2;
+	const offsetX = halfCols > 26 ? 10 : 0;
+
 	t.background(6, 10, 24);
-	t.beginShape(mode);
-	for (let i = 0; i < 96; i++) {
-		const a = i * 13.7 + t.frameCount * 1.4;
-		const r = 2 + i * 0.12 + Math.sin(time * 2 + i) * 1.2;
-		t.char(i % 3 === 0 ? '*' : '.');
-		t.charColor(90 + i, 180 + Math.sin(i) * 50, 255);
-		t.cellColor(4, 12 + (i % 6) * 5, 30);
-		t.vertex(Math.cos(a) * r, Math.sin(a) * r);
+	t.char('*');
+	t.charColor(56, 189, 248);
+
+	t.push();
+	// On wide grids, nudge the spiral away from the left edge.
+	t.translate(offsetX, 0);
+
+	// POINTS draws every vertex on its own, so no two points connect.
+	t.beginShape(t.POINTS);
+	for (let i = 0; i < pointCount; i++) {
+		const angle = i * 0.35 + time;
+		// Each point sits farther out than the last, so the marks spiral.
+		const radius = 2 + (i / pointCount) * 12;
+		const x = Math.round(Math.cos(angle) * radius * 1.5);
+		const y = Math.round(Math.sin(angle) * radius);
+		t.vertex(x, y);
 	}
 	t.endShape();
+	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.POINTS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: VERTEX PARTICLES', x, y++, 100, 220, 255);
-	drawText('Each vertex becomes a point.', x, y++, 140, 160, 190);
-	drawText('No edges connect the marks.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.POINTS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: INDEPENDENT VERTICES', [140, 210, 255]],
+		['beginShape(t.POINTS) draws every', [140, 160, 190]],
+		['vertex as its own lone mark.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['MODE: t.POINTS', [140, 255, 200]],
+		['VERTICES: 36 SPIRAL POINTS', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

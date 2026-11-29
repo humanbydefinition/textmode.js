@@ -4,56 +4,85 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const labelLayer = t.layers.add();
+let tx = 0;
+let ty = 0;
+let tz = 0;
 
-let targetX = 0;
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawLabel(lines) {
+	const { cols, rows } = labelLayer.grid;
+	const [left, top] = [-Math.floor((cols - 1) / 2), -Math.floor(rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
+	t.cellColor(6, 10, 22);
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.rect(width, lines.length + 2);
 	t.pop();
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], i) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + i);
+	});
 }
 
 t.draw(() => {
-	t.background(6, 8, 18);
-	const time = t.frameCount * 0.03;
-	targetX = Math.sin(time) * 10;
-	t.perspective(58, 0.1, 4096);
-	t.camera(0, 0, 44);
-	t.lookAt(targetX, 0, 0);
-	t.ambientLight(20, 24, 34);
-	t.pointLight([255, 210, 140], { x: 16, y: -16, z: 28 });
+	t.background(6, 10, 24);
+	const time = t.frameCount * 0.035;
+
+	// Orbiting target beacon coordinates
+	tx = Math.sin(time) * 16;
+	ty = Math.sin(time * 1.6) * 6;
+	tz = Math.cos(time) * 12;
+
+	t.perspective(60, 0.1, 4096);
+	t.camera(0, -8, 38);
+	t.lookAt(tx, ty, tz);
+
+	// 3D scene lighting
+	t.ambientLight(25, 30, 45);
+	t.pointLight([255, 215, 140], { x: 18, y: -16, z: 28 });
+
+	// Fixed perimeter landmark pillars to demonstrate parallax
+	for (let i = 0; i < 6; i++) {
+		const a = (i * Math.PI * 2) / 6;
+		t.push();
+		t.translate(Math.cos(a) * 20, 0, Math.sin(a) * 20);
+		t.charColor(30, 58, 138);
+		t.cellColor(10, 20, 42, 140);
+		t.char('|');
+		t.box(2, 14, 2);
+		t.pop();
+	}
+
+	// Dynamic lit target beacon
 	t.push();
-	t.translate(targetX, 0, 0);
+	t.translate(tx, ty, tz);
+	t.charColor(250, 204, 21);
 	t.char('*');
-	t.charColor(255, 220, 120);
 	t.box(4, 4, 4);
 	t.pop();
-	t.char('#');
-	t.charColor(120, 220, 255);
-	t.box(8, 8, 8);
 });
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.LOOKAT', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: AIM CAMERA', x, y++, 100, 220, 255);
-	drawText('Camera eye remains fixed.', x, y++, 140, 160, 190);
-	drawText('Target slides across X.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`TARGET X: ${targetX.toFixed(1)}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.LOOKAT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: DYNAMIC FOCAL TRACKING', [140, 210, 255]],
+		['Camera eye stays fixed at (0,-8,38).', [140, 160, 190]],
+		['View matrix turns toward the beacon.', [140, 160, 190]],
+		[`TARGET X: ${tx.toFixed(1)}`, [140, 255, 200]],
+		[`TARGET Y: ${ty.toFixed(1)}`, [140, 255, 200]],
+		[`TARGET Z: ${tz.toFixed(1)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

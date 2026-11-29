@@ -4,80 +4,73 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let upZVal = 0;
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const cam = t.createCamera();
 
-t.setup(() => {
-	t.perspective(58, 0.1, 4096);
-});
+t.perspective(58, 0.1, 4096);
 
-function drawHelixVortex(tm) {
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
 	t.push();
-	t.ambientLight(30, 15, 30);
-	t.pointLight(255, 50, 150, 0, 0, 16);
-
-	for (let i = -12; i <= 12; i++) {
-		const angle = i * 0.4 + tm * 2;
-		const x = Math.cos(angle) * 14;
-		const y = Math.sin(angle) * 14;
-		const z = i * 2;
-
-		t.push();
-		t.translate(x, y, z);
-		t.charColor(255, Math.floor(50 + (i + 12) * 8), Math.floor(150 - (i + 12) * 4));
-		t.cellColor(30, 8, 25);
-		t.char('O');
-		t.box(3, 3, 3);
-		t.pop();
-	}
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
+// 25 cubes trace a corkscrew around the Z axis.
+function drawHelix(time) {
+	for (let step = -12; step <= 12; step += 1) {
+		const angle = step * 0.4 + time * 2;
+		const depth = (step + 12) / 24;
+		t.push();
+		t.translate(Math.cos(angle) * 14, Math.sin(angle) * 14, step * 2);
+		t.char('O');
+		t.charColor(255, Math.floor(70 + depth * 130), Math.floor(150 - depth * 60));
+		t.cellColor(34, 8, 28);
+		t.box(3, 3, 3);
+		t.pop();
+	}
+}
+
 t.draw(() => {
-	t.background(24, 6, 20);
-	const tm = t.frameCount * 0.04;
-	const tiltZ = Math.sin(tm) * 0.8;
-
-	const cam = t
-		.createCamera()
-		.setPosition(0, 0, 42)
-		.lookAt(0, 0, 0)
-		.setUp(0, Math.cos(tm) * 0.8, tiltZ);
-
-	upZVal = cam.upZ;
+	t.background(20, 5, 18);
+	const time = t.frameCount * 0.04;
+	// The eye sits off the Z axis, so changing upZ can roll the view.
+	const upZ = Math.sin(time) * 0.9;
+	cam.setPosition(44, 16, 38).lookAt(0, 0, 0).setUp(0, 1, upZ);
 	t.setCamera(cam);
-	drawHelixVortex(tm);
-	t.resetCamera();
+	t.ambientLight(50, 28, 50);
+	t.pointLight(255, 120, 200, 24, -18, 22);
+	drawHelix(time);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODECAMERA.UPZ', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: HELICAL VORTEX Z-AXIS ROTOR', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Reads camera up-vector Z component.', x, y++);
-	t.print('Tilts camera Z-up orientation.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(255, 50, 150);
-	t.print(`UP Z: ${upZVal.toFixed(2)}`, x, y++);
-	t.pop();
+	drawLabel([
+		['TEXTMODECAMERA.UPZ', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: HELIX ROLL', [140, 210, 255]],
+		['Up Z leans toward the viewer, so the', [140, 160, 190]],
+		['view rolls around the look direction.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`UP: [0.00, 1.00, ${cam.upZ.toFixed(2)}]`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

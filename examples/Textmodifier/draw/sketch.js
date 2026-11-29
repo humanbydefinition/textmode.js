@@ -4,63 +4,87 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const waveNames = ['SINE', 'STEP', 'SAWTOOTH', 'HARMONIC'];
+const samples = new Array(32).fill(0);
+let waveIndex = 0;
+
+function sampleWave(phase, mode) {
+	if (mode === 0) return Math.sin(phase);
+	if (mode === 1) return Math.sin(phase) >= 0 ? 0.75 : -0.75;
+	if (mode === 2) return ((phase / (Math.PI * 2)) % 1) * 2 - 1;
+	return 0.65 * Math.sin(phase) + 0.35 * Math.sin(phase * 3);
+}
+function nextWave() {
+	waveIndex = (waveIndex + 1) % waveNames.length;
+}
+t.mouseClicked(nextWave);
+t.keyPressed((data) => {
+	if (data.key === ' ' || data.key === 'ArrowRight') nextWave();
 });
 
-const labelLayer = t.layers.add();
-const RAMP = ' .:-=+*#%@';
-
 t.draw(() => {
-	t.background(10, 14, 30);
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.04;
+	t.background(10, 20, 14);
+	// Advance the 32-column sample buffer once per rendered frame.
+	samples.shift();
+	samples.push(sampleWave(t.frameCount * 0.22, waveIndex));
 
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const scale1 = Math.sin(x * 0.08 + tm) + Math.cos(y * 0.08 + tm * 0.7);
-			const scale2 = Math.sin(x * 0.18 - tm * 1.2) * Math.cos(y * 0.18 + tm * 0.9);
-			const scale3 = Math.sin(Math.hypot(x, y) * 0.1 - tm * 1.5);
-			const norm = (scale1 + scale2 + scale3 + 3) / 6;
-
-			const idx = Math.min(RAMP.length - 1, Math.floor(norm * RAMP.length));
-
-			t.push();
-			t.translate(x, y);
-			t.charColor(Math.floor(40 + norm * 215), Math.floor(180 - norm * 90), Math.floor(160 + norm * 95));
-			t.cellColor(Math.floor(10 + norm * 30), Math.floor(14 + norm * 20), Math.floor(30 + norm * 40));
-			t.char(RAMP[idx]);
-			t.point();
-			t.pop();
+	const top = -Math.floor(t.grid.rows / 2);
+	const bottom = Math.floor((t.grid.rows - 1) / 2);
+	const scopeMid = Math.max(top + 18, Math.floor((top + 13 + bottom) / 2));
+	const amp = Math.max(3, Math.min(6, scopeMid - top - 13, bottom - scopeMid - 1));
+	t.printAlign('center', 'middle');
+	for (let col = 0; col < samples.length; col++) {
+		const x = -16 + col;
+		const sampleY = scopeMid - Math.round(samples[col] * amp);
+		t.cellColor(14, 32, 20);
+		t.charColor(48, 105, 65);
+		t.print(col % 4 === 0 ? '+' : '-', x, scopeMid, { markup: false });
+		const stepDir = sampleY >= scopeMid ? 1 : -1;
+		for (let y = scopeMid; y !== sampleY; y += stepDir) {
+			t.cellColor(14, 48, 28);
+			t.charColor(75, 195, 115);
+			t.print('|', x, y, { markup: false });
 		}
+		const isHead = col === samples.length - 1;
+		t.cellColor(isHead ? 45 : 22, isHead ? 115 : 75, isHead ? 48 : 34);
+		t.charColor(isHead ? 220 : 130, 255, isHead ? 140 : 145);
+		t.print(isHead ? '@' : '*', x, sampleY, { markup: false });
 	}
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		{ text: 'TEXTMODIFIER.DRAW', color: [120, 240, 180] },
+		{ text: '------------------------------------', color: [70, 100, 140] },
+		{ text: 'CONCEPT: CONTINUOUS FRAME LOOP', color: [140, 210, 255] },
+		{ text: 'draw() updates buffer once each frame.', color: [140, 160, 190] },
+		{ text: `FRAME: ${t.frameCount % 10000}  WAVE: ${waveNames[waveIndex]}`, color: [140, 255, 200] },
+		{ text: 'CLICK OR SPACE: CYCLE WAVEFORM', color: [255, 200, 80] },
+	];
+	const boxWidth = Math.max(...rows.map((row) => row.text.length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.DRAW', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: TURING MORPHOGENESIS SYNTHESIS', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('draw() executes every frame at 60fps.', x, y++);
-	t.print('Morphogenesis fields update live.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`FRAME: ${t.frameCount}`, x, y++);
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (boxWidth - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(boxWidth, rows.length + 2);
 	t.pop();
+	let rowY = top + 3;
+	for (const row of rows) {
+		t.charColor(row.color[0], row.color[1], row.color[2]);
+		t.print(row.text, left + 3, rowY++, { markup: false });
+	}
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

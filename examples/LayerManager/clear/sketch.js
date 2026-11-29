@@ -1,99 +1,98 @@
 /**
  * @title LayerManager.clear
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const currentFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: currentFontSize() });
 
 const REGIMES = [
-	{ name: 'RAIN', glyph: '|', rise: false, vel: 0.9, sway: 0, tint: [150, 190, 255] },
-	{ name: 'EMBERS', glyph: '*', rise: true, vel: 0.3, sway: 2, tint: [255, 170, 60] },
-	{ name: 'SNOW', glyph: '*', rise: false, vel: 0.14, sway: 2, tint: [225, 235, 255] },
+	{ name: 'RAIN', glyph: '|', rises: false, speed: 0.9, sway: 0, tint: [150, 190, 255] },
+	{ name: 'EMBERS', glyph: '*', rises: true, speed: 0.3, sway: 2, tint: [255, 170, 60] },
+	{ name: 'SNOW', glyph: '*', rises: false, speed: 0.14, sway: 2, tint: [225, 235, 255] },
 ];
-let mode = 0;
-function drawText(text, x, y, rgb = [255, 255, 255]) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(rgb[0], rgb[1], rgb[2]);
-	t.print(text, x, y);
-	t.pop();
-}
-function put(x, y, glyph, rgb) {
-	t.push();
-	t.translate(x, y);
-	t.charColor(rgb[0], rgb[1], rgb[2]);
-	t.char(glyph);
-	t.point();
-	t.pop();
-}
+
+let regimeIndex = 0;
+let regime = REGIMES[0];
+let labelLayer = null;
+
+// Same cell, same value: a cheap deterministic hash.
 const hash = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
+// Ridge height in rows, measured from the center of the grid.
+const ridgeAt = (x) => Math.floor(t.grid.rows / 2) * 0.45 + Math.sin(x * 0.05 + 1) * 3 + Math.sin(x * 0.13) * 2;
 
-function drawHud() {
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('LAYERMANAGER.CLEAR', x, y++, [100, 255, 140]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('CONCEPT: WIPE USER LAYERS', x, y++, [100, 220, 255]);
-	drawText('clear() rebuilds the stack.', x, y++, [140, 160, 190]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText(`REGIME: ${REGIMES[mode % 3].name}`, x, y++, [140, 255, 180]);
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
 }
 
-function weatherLayer(near) {
-	const layer = t.layers.add({ blendMode: t.BLEND_ADDITIVE, opacity: near ? 0.9 : 0.5 });
+function drawLabelPanel() {
+	drawLabel([
+		['LAYERMANAGER.CLEAR', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: WIPE ALL USER LAYERS', [140, 210, 255]],
+		['clear() disposes every user layer.', [140, 160, 190]],
+		[`REGIME: ${regime.name}`, [140, 255, 200]],
+	]);
+}
 
+function addWeatherLayer() {
+	const layer = t.layers.add({ fontSize: currentFontSize(), blendMode: t.BLEND_ADDITIVE, opacity: 0.8 });
 	layer.draw(() => {
 		t.clear();
-		const C = Math.floor(t.grid.cols / 2),
-			R = Math.floor(t.grid.rows / 2);
-		const rg = REGIMES[mode % REGIMES.length];
-		const rgb = near ? rg.tint : rg.tint.map((c) => Math.floor(c * 0.5));
-		const f = t.frameCount;
-
-		for (let i = 0; i < (near ? 34 : 60); i++) {
-			const h = hash(i, near ? 3 : 7);
-			const travel = (h * t.grid.rows + f * rg.vel * (0.6 + h) * (near ? 1 : 0.6)) % t.grid.rows;
-			const x = Math.floor(hash(i, 11) * t.grid.cols) - C + Math.round(Math.sin(f * 0.03 + i) * rg.sway);
-			const ground = R * 0.45 + Math.sin(x * 0.05 + 1) * 3 + Math.sin(x * 0.13) * 2;
-			const y = Math.floor(rg.rise ? ground - travel : Math.min(travel - R, ground));
-			put(x, y, near ? rg.glyph : '.', rgb);
+		const halfCols = Math.floor(t.grid.cols / 2);
+		const halfRows = Math.floor(t.grid.rows / 2);
+		for (let i = 0; i < 50; i += 1) {
+			const seed = hash(i, 7);
+			const travel = (seed * t.grid.rows + t.frameCount * regime.speed * (0.6 + seed)) % t.grid.rows;
+			const sway = Math.round(Math.sin(t.frameCount * 0.03 + i) * regime.sway);
+			const x = Math.floor(hash(i, 11) * t.grid.cols) - halfCols + sway;
+			const y = regime.rises ? ridgeAt(x) - travel : Math.min(travel - halfRows, ridgeAt(x));
+			t.charColor(regime.tint[0], regime.tint[1], regime.tint[2]);
+			t.print(regime.glyph, Math.round(x), Math.round(y));
 		}
 	});
 }
 
-function rebuild() {
+// clear() removes every user layer, so the whole stack is created again.
+function rebuildStack() {
 	t.layers.clear();
-	mode++;
-	weatherLayer(false);
-	weatherLayer(true);
-	t.layers.add().draw(drawHud);
+	regimeIndex = (regimeIndex + 1) % REGIMES.length;
+	regime = REGIMES[regimeIndex];
+	addWeatherLayer();
+	labelLayer = t.layers.add({ fontSize: currentFontSize() });
+	labelLayer.draw(drawLabelPanel);
 }
-
-t.setup(() => rebuild());
 
 t.draw(() => {
 	t.background(4, 8, 12);
-	const C = Math.floor(t.grid.cols / 2),
-		R = Math.floor(t.grid.rows / 2);
-
-	for (let x = -C; x < C; x++) {
-		const ridge = R * 0.45 + Math.sin(x * 0.05 + 1) * 3 + Math.sin(x * 0.13) * 2;
-		for (let y = -R; y < R; y++) {
-			const h = hash(x, y);
-			if (h > 0.986 && y < ridge) put(x, y, h > 0.994 ? '+' : '.', [70, 90, 110]);
-			if (y > ridge) put(x, y, y - ridge > 4 ? '#' : ':', [16, 34, 30]);
-		}
+	const halfCols = Math.floor(t.grid.cols / 2);
+	const halfRows = Math.floor(t.grid.rows / 2);
+	// Dark ground fills every row below the ridge line.
+	t.charColor(16, 34, 30);
+	for (let x = -halfCols; x < halfCols; x += 1) {
+		const ridge = Math.round(ridgeAt(x));
+		for (let y = ridge + 1; y < halfRows; y += 1) t.print(y - ridge > 4 ? '#' : ':', x, y);
 	}
-
-	if (t.frameCount % 240 === 0) rebuild();
+	if (t.frameCount > 0 && t.frameCount % 240 === 0) rebuildStack();
 });
+
+t.setup(rebuildStack);
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = currentFontSize();
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

@@ -1,86 +1,95 @@
 /**
  * @title TextmodeSource.brightnessRange
  */
-const IMAGE_URL = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=900&q=80';
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 8,
-});
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
 
-const labelLayer = t.layers.add();
-const ranges = [
-	{ label: '0-84', start: 0, end: 84, characters: ' .:-', charColor: '#38bdf8' },
-	{ label: '85-170', start: 85, end: 170, characters: '=+*#', charColor: '#facc15' },
-	{ label: '171-255', start: 171, end: 255, characters: '%@', charColor: '#f8fafc' },
+const BANDS = [
+	{ min: 0, max: 85, name: 'DEEP SEA', tag: '0-85 SEA', rgb: [75, 165, 255] },
+	{ min: 86, max: 170, name: 'COASTAL SLOPE', tag: '86-170 COAST', rgb: [95, 230, 150] },
+	{ min: 171, max: 255, name: 'SUMMIT PEAK', tag: '171+ PEAK', rgb: [255, 205, 85] },
+	{ min: 0, max: 255, name: 'FULL TERRAIN', tag: '', rgb: [220, 240, 255] },
 ];
+const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 80 });
+const ctx = canvas.getContext('2d');
+let source = null;
+let bandIndex = 3;
 
-let rangeSources = [];
-
-function drawRangeSource(source, x, y, width, height) {
-	t.push();
-	t.translate(x, y);
-	t.image(source, width, height);
-	t.pop();
+function stepBand(delta) {
+	bandIndex = (bandIndex + delta + BANDS.length) % BANDS.length;
+	if (source) source.brightnessRange(BANDS[bandIndex].min, BANDS[bandIndex].max);
 }
 
-t.setup(async () => {
-	rangeSources = await Promise.all(
-		ranges.map(async (range) => {
-			const source = await t.loadImage(IMAGE_URL);
-			source.brightnessRange(range.start, range.end);
-			source.characters(range.characters);
-			source.charColorMode('fixed');
-			source.charColor(range.charColor);
-			source.cellColorMode('fixed');
-			source.cellColor('#00000000');
-			return source;
-		})
-	);
+function paintVolcanicIsland(seconds) {
+	const swell = 44 + Math.sin(seconds * 1.8) * 6;
+	const island = ctx.createRadialGradient(58, 38, 4 + Math.sin(seconds * 2.6) * 2.5, 64, 40, swell);
+	island.addColorStop(0, '#fff4b0');
+	island.addColorStop(0.22, '#ffb040');
+	island.addColorStop(0.45, '#b8a848');
+	island.addColorStop(0.65, '#36b472');
+	island.addColorStop(0.84, '#22669a');
+	island.addColorStop(1, '#0e2858');
+	ctx.fillStyle = island;
+	ctx.fillRect(0, 0, 128, 80);
+}
+
+t.setup(() => {
+	const band = BANDS[bandIndex];
+	source = t.createTexture(canvas).characters(' .:-=+*#%@').cellColor(10, 14, 24).brightnessRange(band.min, band.max);
+});
+t.mouseClicked(() => stepBand(1));
+t.keyPressed((e) => {
+	if (e.key === ' ' || e.key === 'ArrowRight') stepBand(1);
+	else if (e.key === 'ArrowLeft') stepBand(-1);
 });
 
 t.draw(() => {
-	t.background(4, 7, 18);
-	if (rangeSources.length === 0) return;
-
-	const gap = Math.max(4, Math.floor(t.grid.cols * 0.035));
-	const panelWidth = Math.max(12, Math.floor((t.grid.cols - gap * 4) / 3));
-	const panelHeight = Math.max(10, Math.min(t.grid.rows - 12, Math.floor(panelWidth * 0.72)));
-	const totalWidth = panelWidth * 3 + gap * 2;
-	const startX = -Math.floor(totalWidth * 0.5) + Math.floor(panelWidth * 0.5);
-	const y = -1;
-
-	for (let i = 0; i < rangeSources.length; i++) {
-		const x = startX + i * (panelWidth + gap);
-		drawRangeSource(rangeSources[i], x, y, panelWidth, panelHeight);
+	t.background(10, 14, 24);
+	if (!source) return;
+	paintVolcanicIsland(t.secs);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const mapH = Math.max(8, Math.min(18, Math.floor(t.grid.rows / 2) - safeTop - 4));
+	t.translate(0, safeTop + 1 + Math.floor(mapH / 2));
+	t.image(source, Math.min(Math.round(mapH * 1.8), t.grid.cols - 4), mapH);
+	t.resetMatrix();
+	t.printAlign('center', 'top');
+	t.cellColor(10, 14, 24);
+	for (let i = 0; i < 3; i++) {
+		const active = bandIndex === 3 || bandIndex === i;
+		const c = BANDS[i].rgb;
+		t.charColor(active ? c[0] : 75, active ? c[1] : 85, active ? c[2] : 105);
+		t.print(BANDS[i].tag, (i - 1) * 12, safeTop + mapH + 3, { markup: false });
 	}
 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const band = BANDS[bandIndex];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODESOURCE.BRIGHTNESSRANGE', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SUB-BRIGHTNESS CONVERSIONS', x, y++, 100, 220, 255);
-	drawText('Filters characters by brightness range.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('Left  : 0-84   (Shadows)', x, y++, 56, 189, 248);
-	drawText('Mid   : 85-170 (Midtones)', x, y++, 250, 204, 21);
-	drawText('Right : 171-255(Highlights)', x, y++, 248, 250, 252);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('TEXTMODESOURCE.BRIGHTNESSRANGE', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('CONCEPT: VOLCANIC CONTOUR SLICER', left + 3, top + 5);
+	t.charColor(140, 160, 190);
+	t.print('Keeps pixels in min..max brightness.', left + 3, top + 6);
+	t.charColor(140, 255, 200);
+	t.print(`BAND: ${band.name} (${band.min}..${band.max})`, left + 3, top + 7);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE/ARROWS: STEP BAND', left + 3, top + 8);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(getFontSize());
+	labelLayer.fontSize(getFontSize());
 });

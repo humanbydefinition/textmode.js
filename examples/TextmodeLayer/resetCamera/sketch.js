@@ -1,26 +1,28 @@
 /**
  * @title TextmodeLayer.resetCamera
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const size = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: size });
 
-const scene = t.layers.add();
-const labelLayer = t.layers.add();
+const scene = t.layers.add({ fontSize: size });
+const labelLayer = t.layers.add({ fontSize: size });
 
 let useCustomCamera = true;
 
-function drawText(text, x, y, color = [200, 220, 255]) {
+function drawLabel(lines) {
+	const { cols, rows } = labelLayer.grid;
+	const [left, top] = [-Math.floor((cols - 1) / 2), -Math.floor(rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
 	t.push();
-	t.translate(x, y);
-	t.charColor(color[0], color[1], color[2]);
-	for (let i = 0; i < text.length; i++) {
-		t.char(text[i]);
-		t.point();
-		t.translate(1, 0);
-	}
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, lines.length + 2);
+	t.resetMatrix();
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], i) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + i);
+	});
 	t.pop();
 }
 
@@ -67,28 +69,21 @@ scene.draw(() => {
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODELAYER.RESETCAMERA', x, y++, [100, 255, 140]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('CONCEPT: RESET LAYER CAMERA', x, y++, [100, 220, 255]);
-
-	if (useCustomCamera) {
-		drawText('MODE: CUSTOM CAMERA', x, y++, [255, 200, 100]);
-		drawText('camera() override is active.', x, y++, [140, 160, 190]);
-	} else {
-		drawText('MODE: AUTO CAMERA', x, y++, [120, 255, 180]);
-		drawText('resetCamera restored default.', x, y++, [140, 160, 190]);
-	}
-
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
 	const remaining = 150 - (t.frameCount % 150);
-	drawText(`SWITCH IN: ${remaining} FRAMES`, x, y++, [200, 200, 200]);
+	drawLabel([
+		['TEXTMODELAYER.RESETCAMERA', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: RESET LAYER CAMERA', [140, 210, 255]],
+		[useCustomCamera ? 'MODE: CUSTOM CAMERA' : 'MODE: AUTO CAMERA', [140, 255, 200]],
+		[useCustomCamera ? 'camera() override is active.' : 'resetCamera restored default.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SWITCH IN: ${remaining} FRAMES`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

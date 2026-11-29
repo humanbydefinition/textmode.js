@@ -1,111 +1,99 @@
 /**
  * @title TextmodeFramebuffer.attachmentCount
- * @author codex
- * @description Inspects the number of color texture attachments allocated for offscreen rendering.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const TRACK_RGB = [255, 195, 75, 85, 225, 245, 255, 110, 95];
+const CHANNELS = ['A0:GLYPH', 'A1:FG-RGB', 'A2:BG-RGB', 'A3:EXTRA'];
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+let attachCount = 3;
+let autoCycle = true;
+let lastStepFrame = 0;
+let frameBuffer = t.createFramebuffer({ width: 28, height: 8, attachments: attachCount });
 
-const labelLayer = t.layers.add({ fontSize: 16 });
-const PRESETS = [1, 2, 3, 4],
-	RAMP = ' _.-~^';
-const CH_COLORS = [
-	[255, 245, 215],
-	[255, 85, 70],
-	[255, 195, 55],
-	[255, 140, 75],
-];
-const CH_LABELS = ['GLYPHS (RG8)', 'CHARCOLOR', 'CELLCOLOR', 'AUX PAYLOAD'];
-let presetIdx = 2,
-	freq = 0.22;
-let fb = t.createFramebuffer({ width: 34, height: 12, attachments: PRESETS[presetIdx] });
-
-const setPreset = (idx) => {
-	presetIdx = (idx + PRESETS.length) % PRESETS.length;
-	fb.dispose();
-	fb = t.createFramebuffer({ width: 34, height: 12, attachments: PRESETS[presetIdx] });
-};
-t.mouseClicked(() => setPreset(presetIdx + 1));
-t.keyPressed(() => setPreset(presetIdx + 1));
-
+function setAttachments(nextCount, fromUser) {
+	if (fromUser) autoCycle = false;
+	attachCount = ((nextCount - 1 + 4) % 4) + 1;
+	lastStepFrame = t.frameCount;
+	frameBuffer.dispose();
+	frameBuffer = t.createFramebuffer({ width: 28, height: 8, attachments: attachCount });
+}
+t.mouseClicked(() => setAttachments(attachCount + 1, true));
+t.keyPressed((e) => {
+	if (e.key === 'ArrowRight' || e.key === ' ') setAttachments(attachCount + 1, true);
+	else if (e.key === 'ArrowLeft') setAttachments(attachCount - 1, true);
+});
 t.draw(() => {
-	const time = t.frameCount * 0.04;
-	const mx = Number.isFinite(t.mouse.x) ? t.mouse.x : Math.sin(time * 1.2) * 12;
-	freq = 0.18 + Math.abs(mx) * 0.012;
-	const hw = 17,
-		hh = 6,
-		sweepX = Math.round(((t.frameCount * 0.8) % 32) - hw + 1);
-	fb.begin();
-	t.clear();
-	t.background(16, 6, 10);
-	for (let x = -hw; x < hw; x += 2) {
-		t.push();
-		t.translate(x, 0);
-		t.char(x === 0 ? '+' : x % 4 === 0 ? '.' : '-');
-		t.charColor(48, 16, 22);
-		t.point();
-		t.pop();
+	if (autoCycle && t.frameCount - lastStepFrame >= 120) setAttachments(attachCount + 1, false);
+	const count = frameBuffer.attachmentCount;
+	frameBuffer.begin();
+	if (count === 1) t.clear();
+	else t.background(28, 22, 32);
+	for (let bar = 0; bar < 7; bar++) {
+		const c = (bar % 3) * 3;
+		const barH = 2 + Math.round((Math.sin(t.frameCount * 0.09 + bar * 0.9) + 1) * 3);
+		t.charColor(TRACK_RGB[c], TRACK_RGB[c + 1], TRACK_RGB[c + 2]);
+		t.cellColor(TRACK_RGB[c] * 0.22, TRACK_RGB[c + 1] * 0.22, TRACK_RGB[c + 2] * 0.22);
+		for (let row = 8 - barH; row < 8; row++) t.print(row === 8 - barH ? '==' : '||', -13 + bar * 4, row - 4);
 	}
-	for (let x = -hw; x < hw; x++) {
-		for (let ch = 0; ch < fb.attachmentCount; ch++) {
-			const wave =
-				ch === 3
-					? Math.sign(Math.sin(x * freq * 1.5 + time * 2.8)) * 3.2
-					: Math.sin(x * freq * (1 + ch * 0.45) + time * (1.8 + ch * 0.35) + ch * 1.3) * (3.8 - ch * 0.5);
-			const y = Math.max(-hh + 1, Math.min(hh - 1, Math.round(wave)));
-			const rIdx = Math.min(5, Math.max(0, Math.floor(((wave + 4) / 8) * 5)));
-			t.push();
-			t.translate(x, y);
-			t.char(ch === 3 ? '#' : x === sweepX ? '.' : RAMP[rIdx]);
-			t.charColor(...CH_COLORS[ch]);
-			if (fb.attachmentCount >= 3 && ch >= 2) t.cellColor(ch === 2 ? 52 : 72, 16, 22);
-			t.point();
-			t.pop();
+	frameBuffer.end();
+	t.background(16, 14, 18);
+	const topRow = -Math.floor(t.grid.rows / 2) + 11 + Math.max(0, Math.floor((t.grid.rows - 30) / 2));
+	t.charColor(255, 195, 75);
+	t.cellColor(30, 24, 34);
+	t.print('+-- 4-TRACK STUDIO CONSOLE --+', -15, topRow);
+	if (count > 1) {
+		t.translate(0, topRow + 5);
+		t.image(frameBuffer, 28, 8);
+		t.resetMatrix();
+	} else {
+		// 1-attachment FBOs lack A1 color, so decode A0 glyph indices via readPixels(0).
+		const raw = frameBuffer.readPixels(0);
+		t.charColor(235, 235, 245);
+		t.cellColor(16, 14, 18);
+		for (let i = 0; i < 224; i++) {
+			const g = raw[i * 4] + raw[i * 4 + 1] * 256;
+			if (g > 0 && t.font.characters[g])
+				t.print(t.font.characters[g].character, -14 + (i % 28), topRow + 1 + Math.floor(i / 28));
 		}
 	}
-	fb.end();
-	t.background(16, 6, 10);
-	const cx = t.grid.cols > 76 ? 16 : 0,
-		cy = t.grid.cols > 76 ? 0 : 2;
-	t.push();
-	t.translate(cx, cy);
-	t.charColor(255, 85, 70);
-	t.cellColor(20, 8, 12);
-	t.printAlign('center', 'middle');
-	t.print('+---------- CRT OSCILLOSCOPE ------+', 0, -hh - 1);
-	t.print('+----------------------------------+', 0, hh);
-	for (let sy = -hh; sy < hh; sy++) {
-		t.print('|', -hw - 1, sy);
-		t.print('|', hw, sy);
+	for (let ch = 0; ch < 4; ch++) {
+		const on = ch < count;
+		const lvl = on ? Math.round((Math.sin(t.frameCount * 0.1 + ch * 1.3) + 1) * 2.5) : 0;
+		const x = -21 + ch * 11;
+		t.charColor(on ? 235 : 85, on ? 235 : 80, on ? 245 : 95);
+		t.cellColor(on ? 34 : 20, on ? 30 : 18, on ? 40 : 24);
+		t.print(`[${'|'.repeat(lvl).padEnd(5, '.')}]`, x, topRow + 10);
+		t.charColor(on ? 255 : 95, on ? 195 : 85, on ? 75 : 100);
+		t.print(CHANNELS[ch], x, topRow + 11);
 	}
-	t.image(fb);
-	for (let c = 0; c < 4; c++) {
-		const active = c < fb.attachmentCount,
-			bx = -12 + c * 8;
-		t.charColor(...(active ? CH_COLORS[c] : [75, 30, 35]));
-		t.cellColor(active ? 42 : 18, active ? 14 : 7, active ? 18 : 9, 220);
-		t.print('+-----+', bx, hh + 2);
-		t.print(`|A${c}:${active ? 'ON' : '..'}|`, bx, hh + 3);
-		t.print('+-----+', bx, hh + 4);
-	}
-	t.pop();
 });
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const n = frameBuffer.attachmentCount;
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.ATTACHMENTCOUNT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: 4-TRACK MRT ATTACHMENTS', [140, 210, 255]],
+		['Counts glyph & color buffer targets.', [140, 160, 190]],
+		[`ATTACH: ${n}/4 (${CHANNELS[n - 1]})`, [140, 255, 200]],
+		['CLICK/SPACE/ARROWS: REBUILD (1-4)', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#ff5546]OSCILLOSCOPE TELEMETRY // BUFFERS[/fg]
-[fg=#782d23]------------------------------------[/fg]
-[fg=#ffc337]ATTACHMENTS: ${fb.attachmentCount} TARGETS (A0..A${fb.attachmentCount - 1})[/fg]
-[fg=#fff5d7]SWEEP FREQ : ${freq.toFixed(2)} RAD/CELL[/fg]
-[fg=#782d23]------------------------------------[/fg]
-[fg=#ffc337]CLICK / KEY: CYCLE TARGETS (1-4)[/fg]
-[fg=#ff5546]MOUSE X: MODULATE SWEEP RATE[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let i = 0; i < rows.length; i++) {
+		t.charColor(...rows[i][1]);
+		t.print(rows[i][0], left + 3, top + 3 + i, { markup: false });
+	}
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = cellSize();
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+});

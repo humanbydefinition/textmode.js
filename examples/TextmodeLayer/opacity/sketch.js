@@ -1,40 +1,27 @@
 /**
  * @title TextmodeLayer.opacity
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const size = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: size });
 
-const pulseLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE });
-const labelLayer = t.layers.add();
+const pulseLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE, fontSize: size });
+const labelLayer = t.layers.add({ fontSize: size });
 let currentOpacity = 1;
 
-function drawText(text, x, y, rgb = [255, 255, 255]) {
+function drawLabel(lines) {
+	const { cols, rows } = labelLayer.grid;
+	const [left, top] = [-Math.floor((cols - 1) / 2), -Math.floor(rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
 	t.push();
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, lines.length + 2);
+	t.resetMatrix();
 	t.printAlign('left', 'top');
-	t.charColor(rgb[0], rgb[1], rgb[2]);
-	t.print(text, x, y);
-	t.pop();
-}
-
-function drawMeter(value, x, y, rgb) {
-	const width = 20;
-	const activeBlocks = Math.round(value * width);
-
-	t.push();
-	t.translate(x, y);
-	for (let i = 0; i < width; i++) {
-		const active = i < activeBlocks;
-		const color = active ? rgb : [60, 70, 100];
-		t.push();
-		t.translate(i, 0);
-		t.char(active ? '|' : '.');
+	lines.forEach(([text, color], i) => {
 		t.charColor(color[0], color[1], color[2]);
-		t.point();
-		t.pop();
-	}
+		t.print(text, left + 3, top + 3 + i);
+	});
 	t.pop();
 }
 
@@ -66,21 +53,22 @@ pulseLayer.draw(() => {
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODELAYER.OPACITY', x, y++, [100, 255, 140]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('CONCEPT: LAYER ALPHA', x, y++, [100, 220, 255]);
-	drawText('Pulse layer fades in and out.', x, y++, [140, 160, 190]);
-	drawText('Opacity is clamped from 0 to 1.', x, y++, [140, 160, 190]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawMeter(currentOpacity, x, y++, [255, 225, 140]);
-	drawText(`OPACITY: ${currentOpacity.toFixed(2)}`, x, y++, [255, 225, 140]);
+	const blocks = Math.round(currentOpacity * 20);
+	drawLabel([
+		['TEXTMODELAYER.OPACITY', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER ALPHA', [140, 210, 255]],
+		['Pulse layer fades in and out.', [140, 160, 190]],
+		['Opacity is clamped from 0 to 1.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`METER: ${'#'.repeat(blocks)}${'.'.repeat(20 - blocks)}`, [140, 255, 200]],
+		[`OPACITY: ${currentOpacity.toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

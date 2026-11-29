@@ -4,57 +4,73 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const mode = t.QUADS;
-const modeName = 'QUADS';
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	const time = t.frameCount * 0.04;
+	const spacing = 4;
+
 	t.background(6, 10, 20);
-	t.beginShape(mode);
-	for (let gy = -2; gy <= 2; gy++) {
-		for (let gx = -4; gx <= 4; gx++) {
-			const cx = gx * 4 + Math.sin(time + gy) * 1.5;
-			const cy = gy * 4 + Math.cos(time + gx) * 1.5;
-			const s = 1.4 + Math.sin(time * 2 + gx + gy) * 0.5;
-			t.char((gx + gy) % 2 ? '#' : '+');
-			t.charColor(120 + gx * 14, 190 + gy * 12, 250);
-			t.cellColor(12 + gx * 3, 22 + gy * 6, 45);
-			t.vertex(cx - s, cy - s);
-			t.vertex(cx + s, cy - s);
-			t.vertex(cx + s, cy + s);
-			t.vertex(cx - s, cy + s);
+
+	// QUADS fills each group of four vertices as its own patch.
+	t.beginShape(t.QUADS);
+	for (let row = -2; row <= 2; row++) {
+		for (let column = -4; column <= 4; column++) {
+			const centerX = column * spacing + Math.sin(time + row);
+			const centerY = row * spacing + Math.cos(time + column);
+			const halfSize = 1.4 + Math.sin(time * 2 + column + row) * 0.5;
+			const isLightPatch = (column + row) % 2 === 0;
+
+			t.char(isLightPatch ? '+' : '#');
+			t.charColor(120 + column * 14, 190 + row * 12, 250);
+			t.cellColor(12 + column * 3, 22 + row * 6, 45);
+			t.vertex(centerX - halfSize, centerY - halfSize);
+			t.vertex(centerX + halfSize, centerY - halfSize);
+			t.vertex(centerX + halfSize, centerY + halfSize);
+			t.vertex(centerX - halfSize, centerY + halfSize);
 		}
 	}
 	t.endShape();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.QUADS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: FOUR VERTEX PATCHES', x, y++, 100, 220, 255);
-	drawText('Every four vertices fill.', x, y++, 140, 160, 190);
-	drawText('Each cell is independent.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.QUADS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: INDEPENDENT QUAD PATCHES', [140, 210, 255]],
+		['Every four vertices fill one patch.', [140, 160, 190]],
+		['Each patch moves on its own.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['MODE: t.QUADS', [140, 255, 200]],
+		['PATCHES: 45 INDEPENDENT QUADS', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

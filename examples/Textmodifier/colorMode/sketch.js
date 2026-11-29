@@ -4,94 +4,95 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 8,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const glyphRamp = ' .:-=+*#%@';
 
-const labelLayer = t.layers.add();
-const glyphs = ' .:-=+*#%@';
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.colorMode('rgb');
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
-function paintCell(mode, u, v, wave, curl, hue) {
+// One entry per panel: the color mode and its channel maximums.
+const panels = [
+	{ mode: 'rgb', maxes: [255, 255, 255] },
+	{ mode: 'hsb', maxes: [360, 100, 100, 1] },
+	{ mode: 'hsl', maxes: [360, 100, 100, 1] },
+];
+// Each mode reads the same cell numbers in its own space.
+function inkCell(mode, u, v, wave, curl, hue) {
 	const shimmer = (wave + curl) * 0.5;
 	if (mode === 'rgb') {
-		t.colorMode('rgb', 255);
 		t.cellColor(4 + 34 * wave, 8 + 30 * u, 18 + 52 * v);
 		t.charColor(70 + 185 * u, 70 + 185 * wave, 250 - 130 * v);
-		return;
-	}
-	if (mode === 'hsb') {
-		t.colorMode('hsb', 360, 100, 100, 1);
+	} else if (mode === 'hsb') {
 		t.cellColor(hue, 92, 2 + 24 * wave);
 		t.charColor(hue + shimmer * 70, 95, 10 + 90 * wave);
-		return;
+	} else {
+		t.cellColor(hue, 65, 8 + 45 * curl);
+		t.charColor(hue + shimmer * 120, 95, 8 + 84 * wave);
 	}
-	t.colorMode('hsl', 360, 100, 100, 1);
-	t.cellColor(hue, 65, 8 + 45 * curl);
-	t.charColor(hue + shimmer * 120, 95, 8 + 84 * wave);
 }
-
-function paintPanel(mode, index, left, top, panelWidth, height, time) {
-	const x0 = left + index * panelWidth;
-	const x1 = index === 2 ? left + t.grid.cols : x0 + panelWidth;
-	const y0 = top + 11;
-	for (let y = y0; y < top + height - 2; y++) {
-		t.push();
-		t.translate(x0, y);
-		for (let x = x0; x < x1; x++) {
-			const u = (x - x0) / Math.max(1, x1 - x0 - 1);
-			const v = (y - y0) / Math.max(1, height - 13);
-			const dx = u * 2 - 1;
-			const dy = v * 2 - 1;
-			const radius = Math.sqrt(dx * dx + dy * dy);
-			const angle = Math.atan2(dy, dx);
+function drawPanel(panel, index, time) {
+	const { cols, rows } = t.grid;
+	const left = -Math.floor(cols / 2);
+	const top = -Math.floor(rows / 2) + 11;
+	const panelWidth = Math.floor(cols / 3);
+	const startX = left + index * panelWidth;
+	const endX = index === 2 ? left + cols : startX + panelWidth;
+	const width = endX - startX;
+	const height = rows - 13;
+	// Set the mode once, then paint every cell of the panel in that space.
+	t.colorMode(panel.mode, ...panel.maxes);
+	for (let row = 0; row < height; row += 1) {
+		const v = row / Math.max(1, height - 1);
+		for (let column = 0; column < width; column += 1) {
+			const u = column / Math.max(1, width - 1);
+			const radius = Math.hypot(u * 2 - 1, v * 2 - 1);
+			const angle = Math.atan2(v * 2 - 1, u * 2 - 1);
 			const wave = (Math.sin(radius * 12 - time * 2.4 + angle * 5) + 1) * 0.5;
 			const curl = (Math.sin((u - v) * 10 + time + index * 1.7) + 1) * 0.5;
 			const hue = (angle * 180) / Math.PI + 180 + time * 42 + index * 36;
-			const glyph = glyphs[Math.floor((wave * 0.65 + curl * 0.35) * (glyphs.length - 1))];
-			t.char(glyph);
-			paintCell(mode, u, v, wave, curl, hue);
-			t.point();
-			t.translate(1, 0);
+			const glyph = glyphRamp[Math.floor((wave * 0.65 + curl * 0.35) * (glyphRamp.length - 1))];
+			inkCell(panel.mode, u, v, wave, curl, hue);
+			t.print(glyph, startX + column, top + row);
 		}
-		t.pop();
 	}
 }
-
 t.draw(() => {
-	t.colorMode('rgb');
+	t.colorMode('rgb', 255);
 	t.background(4, 6, 14);
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	const panelWidth = Math.floor(t.grid.cols / 3);
 	const time = t.frameCount * 0.035;
-	paintPanel('rgb', 0, left, top, panelWidth, t.grid.rows, time);
-	paintPanel('hsb', 1, left, top, panelWidth, t.grid.rows, time);
-	paintPanel('hsl', 2, left, top, panelWidth, t.grid.rows, time);
+	for (let i = 0; i < panels.length; i += 1) drawPanel(panels[i], i, time);
 });
 
-labelLayer.draw(() => {
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.COLORMODE', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('RGB: CHANNEL MIXING', x, y++, 255, 150, 120);
-	drawText('HSB: BRIGHTNESS TO BLACK', x, y++, 120, 220, 255);
-	drawText('HSL: LIGHTNESS TO WHITE', x, y++, 210, 170, 255);
-	drawText('Same hue, different third value.', x, y++, 140, 160, 190);
-	drawText('Glyphs and cells both respond.', x, y++, 140, 255, 180);
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+labelLayer.draw(() => {
+	drawLabel([
+		['TEXTMODIFIER.COLORMODE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: COLOR MODES', [140, 210, 255]],
+		['colorMode(mode) reads numbers in', [140, 160, 190]],
+		['a different space for each panel.', [140, 160, 190]],
+		['Left to right: RGB, HSB, then HSL.', [140, 160, 190]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

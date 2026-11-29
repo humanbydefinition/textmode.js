@@ -4,53 +4,72 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const mode = t.LINES;
-const modeName = 'LINES';
-const labelLayer = t.layers.add();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	const time = t.frameCount * 0.035;
-	t.background(8, 8, 22);
-	t.lineWeight(0.7);
-	t.beginShape(mode);
-	for (let i = 0; i < 30; i++) {
-		const a = i * 12 + t.frameCount * 0.9;
-		const r1 = 4 + Math.sin(time + i) * 2;
-		const r2 = 13 + Math.cos(time * 1.7 + i) * 3;
-		t.char(i % 2 ? '/' : '\\');
-		t.charColor(120 + i * 4, 240 - i * 3, 210);
-		t.vertex(Math.cos(a) * r1, Math.sin(a) * r1);
-		t.vertex(Math.cos(a + 30) * r2, Math.sin(a + 30) * r2);
+	const segmentCount = 12;
+	const halfWidth = Math.floor(t.grid.cols / 2);
+
+	t.background(6, 12, 20);
+	t.push();
+	// On wide grids the pattern shifts right, clear of the label panel.
+	t.translate(halfWidth > 26 ? 10 : 0, 0);
+	t.char('-');
+	t.charColor(52, 211, 153);
+
+	// LINES groups vertices in pairs, so each pair draws one loose segment.
+	t.beginShape(t.LINES);
+	for (let i = 0; i < segmentCount; i++) {
+		const innerAngle = (i / segmentCount) * Math.PI * 2 + time;
+		const outerAngle = ((i + 1) / segmentCount) * Math.PI * 2 - time * 0.5;
+		const innerRadius = 4;
+		const outerRadius = 10 + Math.sin(time * 2 + i) * 2;
+
+		t.vertex(Math.round(Math.cos(innerAngle) * innerRadius * 1.5), Math.round(Math.sin(innerAngle) * innerRadius));
+		t.vertex(Math.round(Math.cos(outerAngle) * outerRadius * 1.5), Math.round(Math.sin(outerAngle) * outerRadius));
 	}
 	t.endShape();
+	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.LINES', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: PAIRED SEGMENTS', x, y++, 100, 220, 255);
-	drawText('Every two vertices connect.', x, y++, 140, 160, 190);
-	drawText('Each pair stays separate.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.LINES', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: VERTEX PAIRS', [140, 210, 255]],
+		['beginShape(t.LINES) draws one', [140, 160, 190]],
+		['segment for each vertex pair.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['MODE: t.LINES', [140, 255, 200]],
+		['SEGMENTS: 12 RADIAL PAIRS', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

@@ -4,57 +4,85 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 const ramp = ' .:-=+*#%@';
+const SEED = 'matched-band';
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
+// Seed the noise table once. Every later noise() call reads this table, so
+// both patches sample the same field at the same coordinates.
+t.noiseSeed(SEED);
+
+function labelRows() {
+	const sample = t.noise(2 * 0.12, 3 * 0.12, t.frameCount * 0.01).toFixed(2);
+	return [
+		['TEXTMODIFIER.NOISESEED', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: REPEATABLE FIELDS', [140, 210, 255]],
+		['One seed fills the shared noise table.', [140, 160, 190]],
+		['Both patches read identical values.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SEED ${SEED}`, [140, 255, 200]],
+		[`SAMPLE (2,3) = ${sample}`, [140, 255, 200]],
+	];
 }
 
-function drawBand(offsetX) {
-	const top = -Math.floor(t.grid.rows / 2) + 10;
-	t.noiseSeed('matched-band');
-	for (let y = 0; y < Math.min(18, t.grid.rows - 12); y += 1) {
-		for (let x = 0; x < 18; x += 1) {
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+// Draw one square patch of glyphs sampled from the seeded noise field.
+function drawBand(left, top, size) {
+	for (let y = 0; y < size; y += 1) {
+		for (let x = 0; x < size; x += 1) {
 			const value = t.noise(x * 0.12, y * 0.12, t.frameCount * 0.01);
 			const index = Math.floor(value * (ramp.length - 1));
-			t.push();
-			t.translate(offsetX + x, top + y);
-			t.char(ramp[index]);
 			t.charColor(80 + value * 160, 255, 130 + value * 100);
-			t.point();
-			t.pop();
+			t.print(ramp[index], left + x, top + y);
 		}
 	}
 }
 
 t.draw(() => {
 	t.background(5, 10, 18);
-	drawBand(-22);
-	drawBand(4);
+	const firstRow = -Math.floor(t.grid.rows / 2);
+	const lastRow = Math.floor(t.grid.rows / 2);
+	const bandTop = firstRow + labelRows().length + 5;
+	const gap = 6;
+	// Keep the patches square and inside the grid area below the label.
+	const maxWidth = Math.floor((t.grid.cols - gap - 4) / 2);
+	const maxHeight = lastRow - bandTop - 1;
+	const size = Math.max(3, Math.min(maxWidth, maxHeight));
+	const patchTop = bandTop + Math.floor((maxHeight - size) / 2);
+
+	drawBand(-size - gap / 2, patchTop, size);
+	drawBand(gap / 2, patchTop, size);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODIFIER.NOISESEED', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: REPEATABLE FIELDS', x, y++, 100, 220, 255);
-	drawText('Both bands use the same seed.', x, y++, 140, 160, 190);
-	drawText('Same coordinates make same values.', x, y++, 140, 160, 190);
+	drawLabel(labelRows());
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

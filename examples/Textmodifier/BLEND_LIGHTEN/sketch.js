@@ -1,77 +1,98 @@
 /**
  * @title Textmodifier.BLEND_LIGHTEN
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+
+const blendLayer = t.layers.add({ fontSize, blendMode: t.BLEND_LIGHTEN });
+const labelLayer = t.layers.add({ fontSize });
+let useLighten = true;
+
+t.mousePressed(() => {
+	useLighten = !useLighten;
+});
+t.keyPressed((event) => {
+	if (event.key === ' ') useLighten = !useLighten;
 });
 
-const mode = t.BLEND_LIGHTEN;
-const modeName = 'BLEND_LIGHTEN';
-const accent = [255, 230, 130];
-const base = [40, 70, 105];
-const blendLayer = t.layers.add({ blendMode: mode, opacity: 0.82 });
-const labelLayer = t.layers.add();
+function setPen(ch, fg, bg) {
+	t.char(ch);
+	t.charColor(fg[0], fg[1], fg[2]);
+	t.cellColor(bg[0], bg[1], bg[2]);
+}
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawRect(x, y, w, h, ch, fg, bg) {
+	setPen(ch, fg, bg);
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(x, y);
+	t.rect(w, h);
 	t.pop();
 }
 
 t.draw(() => {
-	const time = t.frameCount * 0.034;
-	t.background(8, 15, 28);
 	const { cols, rows } = t.grid;
-	for (let y = -Math.floor(rows / 2); y < rows / 2; y += 3) {
-		for (let x = -Math.floor(cols / 2); x < cols / 2; x += 3) {
-			const wave = Math.sin(x * 0.13 + y * 0.18 + time);
-			t.push();
-			t.translate(x, y);
-			t.char(wave > 0 ? ':' : '.');
-			t.charColor(base[0], base[1] + wave * 25, base[2]);
-			t.cellColor(5, 10, 22);
-			t.rect(2, 2);
-			t.pop();
-		}
+	const halfW = Math.ceil(cols / 2) + 1;
+	const safeTop = -Math.floor(rows / 2) + 11;
+	const bottom = Math.ceil(rows / 2);
+	const moonY = safeTop + Math.max(4, Math.floor((rows - 11) * 0.3));
+	const moonD = Math.max(6, Math.min(10, Math.floor((rows - 11) * 0.44)));
+	const ridgeY = safeTop + Math.floor((rows - 11) * 0.5);
+	t.background(18, 14, 38);
+	// Bright pale-yellow moon exceeds every channel of the aurora ribbons.
+	setPen('O', [255, 250, 215], [245, 240, 200]);
+	t.push();
+	t.translate(0, moonY);
+	t.ellipse(moonD, moonD);
+	t.pop();
+	// Dark jagged mountain peaks stay below both aurora ribbons in brightness.
+	setPen('^', [46, 40, 82], [26, 22, 50]);
+	t.triangle(-halfW, bottom, -Math.round(halfW * 0.4), ridgeY - 3, Math.round(halfW * 0.25), bottom);
+	t.triangle(-Math.round(halfW * 0.1), bottom, Math.round(halfW * 0.45), ridgeY - 4, halfW, bottom);
+	setPen('#', [30, 32, 60], [14, 14, 32]);
+	t.triangle(-halfW, bottom, Math.round(halfW * 0.1), ridgeY + 2, halfW, bottom);
+});
+
+blendLayer.draw(() => {
+	const { cols, rows } = blendLayer.grid;
+	const safeTop = -Math.floor(rows / 2) + 11;
+	const moonY = safeTop + Math.max(4, Math.floor((rows - 11) * 0.3));
+	const halfSpan = Math.max(7, Math.floor(cols * 0.32));
+	const driftX = Math.round(Math.sin(t.secs * 0.75) * Math.max(4, Math.floor(cols * 0.18)));
+	t.clear();
+	blendLayer.blendMode(useLighten ? t.BLEND_LIGHTEN : t.BLEND_NORMAL);
+	for (let x = driftX - halfSpan; x <= driftX + halfSpan; x++) {
+		const emeraldY = Math.max(safeTop + 1, moonY + Math.round(Math.sin(x * 0.16 - t.secs * 1.4) * 2.5));
+		drawRect(x, emeraldY, 1, 3, '~', [85, 225, 165], [45, 195, 130]);
+		const roseY = Math.max(safeTop + 1, moonY + 4 + Math.round(Math.cos(x * 0.14 - t.secs * 1.1) * 2.5));
+		drawRect(x, roseY, 1, 3, '~', [225, 120, 185], [195, 85, 150]);
 	}
-	blendLayer.draw(() => {
-		t.clear();
-		for (let ring = 0; ring < 5; ring++) {
-			for (let i = 0; i < 14; i++) {
-				const angle = i * 25.7 + ring * 13 - t.frameCount * 1.1;
-				const radius = 4 + ring * 4 + Math.sin(time + i) * 2.2;
-				t.push();
-				t.rotateZ(angle);
-				t.translate(radius, Math.cos(time * 1.6 + i) * 2);
-				t.char(ring % 2 ? '*' : '+');
-				t.charColor(...accent);
-				t.cellColor(45 + ring * 15, 42 + ring * 10, 18);
-				t.rect(3, 3);
-				t.pop();
-			}
-		}
-	});
 });
 
 labelLayer.draw(() => {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const lines = [
+		['TEXTMODIFIER.BLEND_LIGHTEN', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: KEEP MAX(BASE, BLEND)', [140, 210, 255]],
+		['Aurora lights peaks, hides on moon.', [140, 160, 190]],
+		[`MODE: ${useLighten ? 'BLEND_LIGHTEN' : 'BLEND_NORMAL'}`, [140, 255, 200]],
+		['CLICK/SPACE: TOGGLE BLEND MODE', [255, 200, 80]],
+	];
+	const width = Math.max(...lines.map(([text]) => text.length)) + 2;
+	const panelX = left + 2 + (width - 1) / 2;
+	const panelY = top + 2 + (lines.length + 1) / 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BLEND_LIGHTEN', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: LIGHTER CHANNELS', x, y++, 100, 220, 255);
-	drawText('Only brighter color wins.', x, y++, 140, 160, 190);
-	drawText('Moving marks reveal light.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawRect(panelX, panelY, width, lines.length + 2, ' ', [6, 10, 22], [6, 10, 22]);
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], row) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + row);
+	});
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

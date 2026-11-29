@@ -4,22 +4,12 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const labelLayer = t.layers.add();
-let customShader = null;
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
-t.setup(async () => {
-	customShader = await t.createMaterialShader(`#version 300 es
+// The shader quantizes a ring-and-scan pattern into bright glyph bands.
+const bandShaderSource = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform float u_time;
@@ -34,40 +24,58 @@ void main() {
 	o_character = vec4(glyph, 0.0, 0.0, 1.0);
 	o_primaryColor = vec4(0.28 + glyph * 0.6, 0.82, 1.0, 1.0);
 	o_secondaryColor = vec4(0.02, 0.04, 0.09, 1.0);
-}`);
+}`;
+let bandShader = null;
+let drawCount = 0;
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
+t.setup(async () => {
+	bandShader = await t.createMaterialShader(bandShaderSource);
 });
 
 t.draw(() => {
 	t.background(4, 7, 18);
-
-	if (!customShader) return;
-
-	t.shader(customShader);
+	if (!bandShader) return;
+	t.shader(bandShader);
 	t.setUniform('u_time', t.frameCount * 0.025);
 	t.rect(t.grid.cols, t.grid.rows);
 	t.resetShader();
+	drawCount++;
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODESHADER.PROGRAM', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: WEBGL PROGRAM HANDLE', x, y++, 100, 220, 255);
-	drawText('Filter shader draws the grid.', x, y++, 140, 160, 190);
-	drawText('program exposes the raw handle.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-
-	const ready = customShader && customShader.program instanceof WebGLProgram;
-	const state = ready ? 'READY' : 'WAIT';
-	drawText(`PROGRAM: ${state}`, x, y++, 140, 255, 180);
-	drawText('TYPE: WEBGLPROGRAM', x, y++, 255, 225, 140);
+	// The handle is an opaque GPU object, so the label shows its type.
+	const handle = bandShader ? String(bandShader.program) : 'not ready';
+	drawLabel([
+		['TEXTMODESHADER.PROGRAM', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: WEBGL PROGRAM HANDLE', [140, 210, 255]],
+		['program returns the raw WebGLProgram.', [140, 160, 190]],
+		['The same handle draws every frame.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`HANDLE: ${handle}`, [140, 255, 200]],
+		[`DRAWS: ${drawCount % 100000}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(window.innerWidth < 700 ? 8 : 16);
+	for (const layer of t.layers.all) layer.fontSize(window.innerWidth < 700 ? 8 : 16);
 });

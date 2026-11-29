@@ -1,136 +1,100 @@
 /**
  * @title TextmodeLayer.rotateZ
- * @author codex
- * @description Demonstrates layer rotation around center origin with continuous orbital sweep.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const RAMP = ' .+*#@';
-const orbitLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE });
-const labelLayer = t.layers.add({ fontSize: 16 });
-const MODES = [
-	{ name: 'SYNCHRONOUS (+1.0)', speed: 1.0 },
-	{ name: 'WARP SURGE  (+2.6)', speed: 2.6 },
-	{ name: 'RETROGRADE  (-1.2)', speed: -1.2 },
-	{ name: 'STASIS SCAN (+0.3)', speed: 0.3 },
-];
-const RINGS = [
-	{ n: 3, r: 0.38, ch: RAMP[4], col: [70, 220, 255], spoke: true },
-	{ n: 5, r: 0.72, ch: RAMP[3], col: [140, 90, 255], loop: true },
-	{ n: 2, r: 1.0, ch: '#', col: [235, 250, 255], bar: true },
-];
-let modeIdx = 0,
-	currentAngle = 0,
-	mod = 1;
-const plot = (x, y, ch, r, g, b) => {
-	t.push();
-	t.translate(x, y);
-	t.charColor(r, g, b);
-	t.char(ch);
-	t.point();
-	t.pop();
-};
+const orbitLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE, fontSize });
+const labelLayer = t.layers.add({ fontSize });
+t.printAlign('left', 'top');
+const speedRates = [1.2, 2.4, -1.6];
+let speedIndex = 0;
+let angle = 0;
 t.mouseClicked(() => {
-	modeIdx = (modeIdx + 1) % MODES.length;
+	speedIndex = (speedIndex + 1) % speedRates.length;
 });
-
-t.draw(() => {
-	t.background(8, 10, 24);
-	currentAngle = (currentAngle + MODES[modeIdx].speed + 360) % 360;
-	orbitLayer.rotateZ(currentAngle);
-	const maxR = Math.min(Math.floor(t.grid.rows / 2) - 4, 20);
-	const w = Math.min(Math.round(maxR * 1.8), Math.floor(t.grid.cols / 2) - 2),
-		h = maxR + 2;
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.printAlign('left', 'top');
 	t.push();
-	t.charColor(28, 38, 72);
-	t.char('-');
-	t.line(-w, 0, w, 0);
-	t.char('|');
-	t.line(0, -h, 0, h);
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	for (const [index, [text, color]] of rows.entries()) {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + index);
+	}
 	t.pop();
-	plot(0, 0, '+', 48, 64, 115);
-	for (const [cx, cy, ch] of [
-		[-w, -h, '+'],
-		[w, -h, '+'],
-		[-w, h, '+'],
-		[w, h, '+'],
-	])
-		plot(cx, cy, ch, 48, 64, 115);
-	for (let a = 0; a < 16; a++) {
-		const rad = (a * Math.PI) / 8,
-			cx = Math.cos(rad) * 1.65,
-			cy = Math.sin(rad);
-		for (const { r } of RINGS) plot(Math.round(cx * maxR * r), Math.round(cy * maxR * r), '.', 32, 45, 80);
+}
+t.draw(() => {
+	t.background(6, 8, 20);
+	// rotateZ() spins the whole layer while it is composited.
+	angle = (angle + speedRates[speedIndex] + 360) % 360;
+	orbitLayer.rotateZ(angle);
+	// A fixed field of dot rings gives the turning layer a reference.
+	const maxRadius = Math.min(Math.floor(t.grid.rows / 2) - 2, 18);
+	for (let radius = 6; radius <= maxRadius; radius += 6) {
+		for (let step = 0; step < 24; step++) {
+			const theta = (step * Math.PI) / 12;
+			const x = Math.round(Math.cos(theta) * radius * 1.6);
+			const y = Math.round(Math.sin(theta) * radius);
+			t.push();
+			t.translate(x, y);
+			t.charColor(24, 38, 70);
+			t.char(step % 6 === 0 ? '+' : '.');
+			t.point();
+			t.pop();
+		}
 	}
 });
-
 orbitLayer.draw(() => {
 	t.clear();
-	const hasMouse = Number.isFinite(t.mouse.x) && Number.isFinite(t.mouse.y);
-	mod = 1 + (hasMouse ? Math.min(0.45, Math.hypot(t.mouse.x, t.mouse.y) * 0.018) : Math.sin(t.secs * 2.2) * 0.12);
-	const maxR = Math.min(Math.floor(t.grid.rows / 2) - 4, 20) * mod;
-	plot(0, 0, RAMP[5] || '@', 235, 250, 255);
-	for (const { n, r, ch, col, spoke, loop, bar } of RINGS) {
-		const rad = maxR * r;
-		let fx = 0,
-			fy = 0,
-			px = 0,
-			py = 0;
-		for (let i = 0; i < n; i++) {
-			const a = (i * Math.PI * 2) / n + (loop ? 0.63 : bar ? 0.78 : 0);
-			const x = Math.round(Math.cos(a) * rad * 1.65),
-				y = Math.round(Math.sin(a) * rad);
-			if (spoke) {
-				t.charColor(38, 70, 115);
-				t.char('.');
-				t.line(0, 0, x, y);
-			}
-			if (loop && i > 0) {
-				t.charColor(65, 45, 120);
-				t.char('.');
-				t.line(px, py, x, y);
-			} else if (loop) {
-				fx = x;
-				fy = y;
-			}
-			if (bar) {
-				t.charColor(50, 90, 140);
-				t.char('-');
-				t.line(x - 2, y, x + 2, y);
-			}
-			plot((px = x), (py = y), ch, ...col);
-		}
-		if (loop) {
-			t.charColor(65, 45, 120);
-			t.char('.');
-			t.line(px, py, fx, fy);
+	const arms = 6;
+	const steps = 14;
+	const time = t.frameCount * 0.03;
+	// Each arm curves outward, so the layer turns as a spiral.
+	for (let arm = 0; arm < arms; arm++) {
+		const baseAngle = (arm * Math.PI * 2) / arms;
+		for (let step = 1; step <= steps; step++) {
+			const radius = step * 1.2;
+			const spiral = baseAngle + step * 0.15 + Math.sin(time) * 0.2;
+			const x = Math.round(Math.cos(spiral) * radius * 1.6);
+			const y = Math.round(Math.sin(spiral) * radius);
+			const glow = step / steps;
+
+			t.push();
+			t.translate(x, y);
+			t.charColor(Math.floor(60 + glow * 195), Math.floor(140 + (1 - glow) * 115), 255);
+			t.char(step === steps ? '@' : step > 8 ? '*' : '+');
+			t.point();
+			t.pop();
 		}
 	}
-	const sx = Math.round(maxR * 1.65);
-	t.charColor(70, 220, 255);
-	t.char('.');
-	t.line(0, 0, sx, 0);
-	plot(sx, 0, 'O', 235, 250, 255);
-});
 
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
+	// This marker stays on the layer centre, the rotation pivot.
 	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#46dcff]TEXTMODELAYER.ROTATEZ[/fg]
-[fg=#304073]------------------------------------[/fg]
-[fg=#ebfaff]LAYER ROTATION : ${orbitLayer.rotateZ().toFixed(1)} DEG[/fg]
-[fg=#8c5aff]SWEEP MODE     : ${MODES[modeIdx].name}[/fg]
-[fg=#46dcff]ORBIT SCALE    : ${(mod * 100).toFixed(0)}%[/fg]
-[fg=#304073]------------------------------------[/fg]
-[fg=#a0bee6]CLICK: CYCLE ROTATION SPEED/DIR[/fg]
-[fg=#a0bee6]HOVER: MODULATE ORBITAL RADII[/fg]`;
-	t.print(panel, left, top);
+	t.charColor(255, 230, 140);
+	t.char('O');
+	t.point();
 	t.pop();
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+labelLayer.draw(() => {
+	const rate = speedRates[speedIndex];
+	drawLabel([
+		['TEXTMODELAYER.ROTATEZ', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER Z ROTATION', [140, 210, 255]],
+		['Rotates layer cells around its origin.', [140, 160, 190]],
+		[`ANGLE: ${angle.toFixed(1)} DEG`, [140, 255, 200]],
+		[`RATE: ${rate > 0 ? '+' : ''}${rate.toFixed(1)} DEG/FRAME`, [140, 255, 200]],
+		['CLICK: CYCLE SPEED AND DIRECTION', [255, 200, 80]],
+	]);
+});
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextFontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextFontSize);
+	for (const layer of t.layers.all) layer.fontSize(nextFontSize);
+});

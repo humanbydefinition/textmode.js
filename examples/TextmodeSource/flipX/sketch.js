@@ -1,69 +1,94 @@
 /**
  * @title TextmodeSource.flipX
  */
-const IMAGE_URL = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=900&q=80';
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 8,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const labelLayer = t.layers.add({ fontSize });
+// A cyan-to-orange paper glider on a dark sky.
+const canvas = Object.assign(document.createElement('canvas'), { width: 200, height: 160 });
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#060a16';
+ctx.fillRect(0, 0, 200, 160);
+const wing = ctx.createLinearGradient(20, 30, 184, 128);
+wing.addColorStop(0, '#3bd4ff');
+wing.addColorStop(0.5, '#ff8d4d');
+wing.addColorStop(1, '#fff3b8');
+ctx.fillStyle = wing;
+ctx.beginPath();
+ctx.moveTo(182, 82);
+ctx.lineTo(34, 24);
+ctx.lineTo(68, 76);
+ctx.lineTo(22, 134);
+ctx.fill();
+ctx.fillStyle = '#0d1b36';
+ctx.beginPath();
+ctx.moveTo(132, 82);
+ctx.lineTo(74, 62);
+ctx.lineTo(86, 82);
+ctx.lineTo(70, 102);
+ctx.fill();
 
-const labelLayer = t.layers.add();
-let sourceA = null;
-let sourceB = null;
+const glider = t.createTexture(canvas);
+glider.characters(' ./>LFR7#@').charColorMode('sampled');
+let flipped = true;
 
-t.setup(async () => {
-	sourceA = await t.loadImage(IMAGE_URL);
-	sourceA.characters(' .:-=+*#%@');
-	sourceA.flipX(false);
-
-	sourceB = await t.loadImage(IMAGE_URL);
-	sourceB.characters(' .:-=+*#%@');
-	sourceB.flipX(true);
+t.mouseClicked(() => {
+	flipped = !flipped;
 });
 
 t.draw(() => {
-	t.background(6, 10, 22);
-
-	if (!sourceA || !sourceB) return;
-
-	const imgW = 20;
-	const imgH = 12;
+	t.background(5, 9, 20);
+	const bob = Math.round(Math.sin(t.frameCount * 0.04) * 1.5);
+	const scale = Math.min(1, (t.grid.cols * 0.42) / glider.width, (t.grid.rows * 0.7) / glider.height);
+	const glyphWidth = Math.max(8, Math.round(glider.width * scale));
+	const glyphHeight = Math.max(6, Math.round(glider.height * scale));
+	const offset = Math.round(glyphWidth * 0.56);
 
 	t.push();
-	t.translate(-12, 0);
-	t.image(sourceA, imgW, imgH);
+	t.translate(-offset, 4 + bob);
+	glider.flipX(false);
+	t.image(glider, glyphWidth, glyphHeight);
 	t.pop();
 
 	t.push();
-	t.translate(12, 0);
-	t.image(sourceB, imgW, imgH);
+	t.translate(offset, 4 - bob);
+	glider.flipX(flipped);
+	t.image(glider, glyphWidth, glyphHeight);
 	t.pop();
 });
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODESOURCE.FLIPX', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: FLIP SOURCE HORIZONTALLY', x, y++, 100, 220, 255);
-	drawText('Flips image horizontally before mapping.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('FLIP X STATUS: false & true', x, y++, 140, 190, 255);
+	drawLabel([
+		['TEXTMODESOURCE.FLIPX', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: HORIZONTAL GLYPH MIRROR', [140, 210, 255]],
+		['Mirrors each glyph inside its cell.', [140, 160, 190]],
+		['The image pixels stay in place.', [140, 160, 190]],
+		[`RIGHT FLIPX: ${flipped ? 'TRUE' : 'FALSE'}`, [140, 255, 200]],
+		['CLICK: TOGGLE FLIPX', [255, 200, 80]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

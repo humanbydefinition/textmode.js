@@ -1,103 +1,99 @@
 /**
  * @title TextmodeFramebuffer.end
- * @author codex
- * @description Restores main canvas render target after completing offscreen framebuffer operations.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const MON_W = 24;
+const MON_H = 12;
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+const fb = t.createFramebuffer({ width: MON_W, height: MON_H });
+let frozen = false;
+let radarAngle = 0;
 
-const labelLayer = t.layers.add({ fontSize: 16 });
-const fb = t.createFramebuffer({ width: 20, height: 20 }),
-	RAMP = ' .+*#@';
-let tx = 0,
-	ty = 0;
-
+t.mouseClicked(() => {
+	frozen = !frozen;
+});
+t.keyPressed((e) => {
+	if (e.key === ' ') frozen = !frozen;
+});
 t.draw(() => {
-	const time = t.frameCount * 0.035;
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
-	const hasM = Number.isFinite(t.mouse.x) && (t.mouse.x !== 0 || t.mouse.y !== 0);
-	const destX = hasM ? t.mouse.x : Math.sin(time) * Math.min(16, hw * 0.4);
-	const destY = hasM ? t.mouse.y : 5 + Math.cos(time * 0.8) * Math.min(5, hh * 0.25);
-	tx += (destX - tx) * 0.15;
-	ty += (destY - ty) * 0.15;
-
-	// 1. Offscreen pass: render bioluminescent radial orbital system into fb
-	fb.begin();
-	t.clear();
-	t.background(6, 18, 30);
-	t.charColor(30, 120, 220, 100);
-	t.print('+', 0, 0);
-	[2, 4, 6, 8].forEach((rad, idx) => {
-		const count = rad * 5,
-			dir = idx % 2 === 0 ? 1 : -1;
-		for (let i = 0; i < count; i++) {
-			const th = (i / count) * Math.PI * 2 + time * (0.8 + idx * 0.3) * dir;
-			const qx = Math.round(Math.cos(th) * rad),
-				qy = Math.round(Math.sin(th) * (rad * 0.65));
-			const ci = 1 + (Math.floor(Math.sin(time * 2 + i * 0.5) * 1.9 + 2) % 4);
-			const col = idx === 1 ? [200, 255, 245] : idx === 2 ? [40, 230, 190] : [30, 120, 220];
-			t.charColor(...col);
-			t.cellColor(4, 18, 28, 160);
-			t.print(RAMP[ci], qx, qy);
-		}
-	});
-	t.charColor(200, 255, 245);
-	t.cellColor(40, 230, 190, 220);
-	t.print('#', 0, 0);
-	fb.end();
-
-	// 2. Main canvas pass: deep ocean background, origin beacon, and tether
-	t.clear();
-	t.background(4, 14, 22);
-	t.charColor(16, 44, 68);
-	for (let y = -hh + 2; y <= hh - 2; y += 4) {
-		for (let x = -hw + 3; x <= hw - 3; x += 6) t.print('.', x, y);
+	if (!frozen) {
+		radarAngle += 0.05;
+		fb.begin();
+		t.background(8, 24, 18);
+		t.char('.');
+		t.charColor(34, 115, 75);
+		t.cellColor(8, 24, 18);
+		t.ellipse(20, 10);
+		t.char('/');
+		t.charColor(95, 255, 165);
+		t.cellColor(18, 68, 44);
+		t.line(0, 0, Math.round(Math.cos(radarAngle) * 10), Math.round(Math.sin(radarAngle) * 5));
+		t.printAlign('center', 'middle');
+		t.charColor(210, 255, 230);
+		t.print('*', Math.round(Math.cos(radarAngle * 0.6) * 7), Math.round(Math.sin(radarAngle * 0.6) * 3));
+		fb.end();
 	}
-	t.charColor(30, 120, 220);
-	t.print('O', 0, 0);
-	const bx = Math.round(tx),
-		by = Math.round(ty);
-	t.char('-');
-	t.charColor(30, 120, 220, 160);
-	t.line(0, 0, bx, by);
+	// Drawing after fb.end() targets the main studio console again.
+	t.background(14, 14, 20);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const bottom = Math.floor(t.grid.rows / 2) - 2;
+	const centerY = Math.floor((safeTop + bottom) / 2);
+	t.translate(0, centerY);
+	t.char(' ');
+	t.cellColor(38, 42, 54);
+	t.rect(MON_W + 4, MON_H + 2);
+	t.image(fb, MON_W, MON_H);
+	t.resetMatrix();
 
-	// 3. Blit offscreen framebuffer at attractor position
-	t.push();
-	t.translate(bx, by);
-	t.image(fb);
-	t.pop();
-	const bw = Math.floor(fb.width / 2),
-		bh = Math.floor(fb.height / 2);
-	t.charColor(40, 230, 190);
-	t.cellColor(10, 24, 36, 180);
-	[
-		['+', -bw, -bh],
-		['+', bw, -bh],
-		['+', -bw, bh],
-		['+', bw, bh],
-	].forEach(([c, dx, dy]) => {
-		t.print(c, bx + dx, by + dy);
-	});
+	t.printAlign('center', 'middle');
+	t.charColor(255, 95, 115);
+	t.cellColor(38, 42, 54);
+	t.print(Math.floor(t.secs * 2) % 2 === 0 ? '[* ON AIR *]' : '[o ON AIR o]', 0, centerY - MON_H / 2 - 2);
+	t.charColor(frozen ? 255 : 95, frozen ? 95 : 255, frozen ? 115 : 165);
+	t.print(frozen ? 'FB CAPTURE: FROZEN' : 'FB CAPTURE: LIVE  ', 0, centerY + MON_H / 2 + 2);
+
+	const waveW = Math.min(40, Math.max(24, t.grid.cols - 8));
+	const glyphs = '.-~^~-';
+	let topWave = '';
+	let botWave = '';
+	for (let i = 0; i < waveW; i++) {
+		const idx = Math.floor((Math.sin(t.secs * 4 + i * 0.45) + 1) * 2.5);
+		topWave += glyphs[idx];
+		botWave += glyphs[5 - idx];
+	}
+	t.cellColor(14, 14, 20);
+	t.charColor(255, 95, 115);
+	t.print(topWave, 0, Math.max(safeTop, centerY - MON_H / 2 - 4), { markup: false });
+	t.charColor(95, 255, 165);
+	t.print(botWave, 0, Math.min(bottom, centerY + MON_H / 2 + 4), { markup: false });
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.END', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: BROADCAST MONITOR WALL', [140, 210, 255]],
+		['end() returns draw target to canvas.', [140, 160, 190]],
+		[`FB: ${frozen ? 'FROZEN' : 'LIVE  '} | STUDIO: TICKING`, [140, 255, 200]],
+		['CLICK OR SPACE: FREEZE FB CAPTURE', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#28e6be]TEXTMODEFRAMEBUFFER.END[/fg]
-[fg=#1e78dc]------------------------------------[/fg]
-[fg=#c8fff5]RESTORES MAIN CANVAS DRAW TARGET[/fg]
-[fg=#1e78dc]1. fb.begin() -> Offscreen polar orbit[/fg]
-[fg=#28e6be]2. fb.end()   -> Pop back to backbuffer[/fg]
-[fg=#c8fff5]3. t.image(fb)-> Composite at cursor[/fg]
-[fg=#1e78dc]ATTRACTOR: [${Math.round(tx)}, ${Math.round(ty)}][/fg]
-[fg=#28e6be]MOUSE: ATTRACT BLIT | IDLE: AUTONOMOUS[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let i = 0; i < rows.length; i++) {
+		t.charColor(...rows[i][1]);
+		t.print(rows[i][0], left + 3, top + 3 + i, { markup: false });
+	}
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = cellSize();
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+});
