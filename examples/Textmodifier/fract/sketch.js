@@ -4,58 +4,92 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let raw = 0;
-let fraction = 0;
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let probeRaw = 0;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function plot(x, y, glyph, color) {
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(x, y);
+	t.char(glyph);
+	t.charColor(color[0], color[1], color[2]);
+	t.point();
 	t.pop();
 }
 
 t.draw(() => {
-	t.background(4, 7, 17);
-	raw = t.frameCount * 0.035 + t.sin(t.frameCount * 0.021) * 0.5;
-	fraction = t.fract(raw);
+	t.background(9, 5, 20);
+	t.cellColor(0, 0, 0, 0);
+	const { cols, rows } = t.grid;
+	const halfCols = Math.floor(cols / 2);
+	const period = Math.max(9, Math.floor(cols / 4));
+	const topY = Math.max(-rows * 0.3, -Math.floor(rows / 2) + 11);
+	const amplitude = Math.min(rows * 0.7, Math.floor(rows / 2) - topY - 1);
+	const drift = (t.frameCount * 0.003) % 10;
+	// The pattern starts partway through a period, so no column sits on zero.
+	const rawAt = (x) => x / period + 2.3 + drift;
 
-	for (let x = -24; x <= 24; x++) {
-		const f = t.fract(raw + x * 0.18);
-		const y = 8 - f * 14;
-		t.push();
-		t.translate(x, y);
-		t.char(f > 0.75 ? '#' : f > 0.35 ? '+' : '.');
-		t.charColor(80 + f * 160, 135 + f * 100, 255);
-		t.point();
-		t.pop();
+	// A guide marks each column where the raw value crosses a whole number.
+	for (let x = -halfCols + 1; x <= halfCols; x++) {
+		if (t.floor(rawAt(x)) !== t.floor(rawAt(x - 1))) {
+			t.char('|');
+			t.charColor(62, 44, 100);
+			t.line(x, topY - 1, x, topY + amplitude + 1);
+		}
 	}
 
-	t.char('|');
-	t.charColor(255, 210, 100);
-	t.line(0, 8, 0, 8 - fraction * 14);
+	// The top rule marks zero; each thread hangs down from it.
+	t.char('-');
+	t.charColor(52, 38, 88);
+	t.line(-halfCols, topY, halfCols, topY);
+
+	// A thread is as long as the fraction, then the drop repeats.
+	for (let x = -halfCols; x <= halfCols; x++) {
+		const fraction = t.fract(rawAt(x));
+		const endY = topY + fraction * amplitude;
+		const threadColor = [100 + fraction * 150, 76 + fraction * 70, 208 - fraction * 24];
+		for (let y = topY + 1; y < endY; y += 2) plot(x, y, ':', threadColor);
+		plot(x, endY, 'o', [150 + fraction * 105, 110 + fraction * 90, 255 - fraction * 40]);
+	}
+
+	probeRaw = rawAt(0);
+	plot(0, topY + t.fract(probeRaw) * amplitude, '@', [255, 232, 140]);
 });
 
-labelLayer.draw(() => {
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
 	t.clear();
-	const left = -t.floor(t.grid.cols / 2);
-	const top = -t.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.FRACT', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: REPEATING DECIMALS', x, y++, 100, 220, 255);
-	drawText('fract(x) keeps the part after dot.', x, y++, 140, 160, 190);
-	drawText('The ramp resets at every integer.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`RAW: ${raw.toFixed(2)}`, x, y++, 220, 230, 255);
-	drawText(`FRACT: ${fraction.toFixed(2)}`, x, y++, 220, 230, 255);
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+labelLayer.draw(() => {
+	drawLabel([
+		['TEXTMODIFIER.FRACT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: WRAP THE FRACTION', [140, 210, 255]],
+		['fract() drops to 0 at every integer.', [140, 160, 190]],
+		[`RAW ${probeRaw.toFixed(2)}  FRACT ${t.fract(probeRaw).toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

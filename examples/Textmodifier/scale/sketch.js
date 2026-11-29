@@ -4,70 +4,84 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 const RAMP = ' .:-=+*#%@';
+
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.char(' ');
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+let scaleX = 1;
+let scaleY = 1;
 
 t.draw(() => {
 	t.background(6, 10, 24);
-	const cols = t.grid.cols,
-		rows = t.grid.rows;
-	const left = -Math.floor((cols - 1) / 2),
-		right = left + cols - 1;
-	const top = -Math.floor(rows / 2),
-		bottom = top + rows - 1;
-	const tm = t.frameCount * 0.04;
+	const left = -Math.floor((t.grid.cols - 1) / 2);
+	const right = left + t.grid.cols - 1;
+	const top = -Math.floor(t.grid.rows / 2);
+	const bottom = top + t.grid.rows - 1;
+	const time = t.frameCount * 0.04;
 
-	const sx = 1 + Math.sin(tm * 1.5) * 0.4;
-	const sy = 1 + Math.cos(tm * 1.2) * 0.4;
+	// Two out-of-phase waves stretch the lattice along X and Y.
+	scaleX = 1 + Math.sin(time * 1.5) * 0.4;
+	scaleY = 1 + Math.cos(time * 1.2) * 0.4;
+
+	t.push();
+	t.scale(scaleX, scaleY); // the featured call: every cell below is stretched
 
 	for (let y = top; y <= bottom; y++) {
 		for (let x = left; x <= right; x++) {
-			const dist = Math.hypot(x, y);
-			const wave = Math.sin(dist * 0.25 - tm * 2) * Math.cos(x * 0.15 + y * 0.15);
-			const norm = (wave + 1) * 0.5;
-
-			const charKey = RAMP[Math.floor(norm * (RAMP.length - 1))];
+			const distance = Math.hypot(x, y);
+			const wave = Math.sin(distance * 0.25 - time * 2) * Math.cos((x + y) * 0.15);
+			const brightness = (wave + 1) * 0.5;
 
 			t.push();
-			t.scale(sx, sy, 1.0);
 			t.translate(x, y);
-			t.charColor(255, Math.floor(140 + sx * 60), Math.floor(100 + sy * 80));
-			t.cellColor(Math.floor(8 + norm * 14), Math.floor(12 + norm * 16), Math.floor(28 + norm * 20));
-			t.char(charKey);
+			t.char(RAMP[Math.floor(brightness * (RAMP.length - 1))]);
+			t.charColor(255, 140 + scaleX * 60, 100 + scaleY * 80);
+			t.cellColor(8 + brightness * 14, 12 + brightness * 16, 28 + brightness * 20);
 			t.point();
 			t.pop();
 		}
 	}
+
+	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3,
-		x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.SCALE', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: BREATHING CATHEDRAL LATTICE', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Scales current matrix by scale factors', x, y++);
-	t.print('along X, Y, and Z coordinate axes.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print('TRANSFORM: NON-UNIFORM KINETIC SCALE', x, y++);
-	t.pop();
+	drawLabel([
+		['TEXTMODIFIER.SCALE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: NON-UNIFORM SCALE', [140, 210, 255]],
+		['t.scale(x, y) multiplies the matrix,', [140, 160, 190]],
+		['so the lattice stretches on both axes.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SCALE X ${scaleX.toFixed(2)}  Y ${scaleY.toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

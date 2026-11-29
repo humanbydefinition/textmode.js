@@ -1,75 +1,90 @@
 /**
  * @title TextmodeVideo.isPlaying
- * @author Assistant
  */
 const VIDEO_URL = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const initialFontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: initialFontSize });
+const labelLayer = t.layers.add({ fontSize: initialFontSize });
 
-const labelLayer = t.layers.add();
-let video = null;
-let playing = false;
-
-t.setup(async () => {
-	video = await t.loadVideo(VIDEO_URL);
-	video.characters(' .:-=+*#%@');
-	video.volume(0);
-	await video.play();
-	video.loop();
-});
-
-t.draw(() => {
-	t.background(6, 8, 20);
-	if (!video) return;
-
-	t.image(video, t.grid.cols - 8, t.grid.rows - 10);
-	playing = video.isPlaying;
-});
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawLabel(rows) {
+	const { cols, rows: totalRows } = labelLayer.grid;
+	const left = -Math.floor((cols - 1) / 2);
+	const top = -Math.floor(totalRows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
+let video = null;
 
-	drawText('TEXTMODEVIDEO.ISPLAYING', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: PLAYBACK STATE INQUIRY', x, y++, 100, 220, 255);
-	drawText('Checks if video is playing.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-
-	if (video) {
-		const stateStr = playing ? '▶ ACTIVE PLAYING' : '⏸ PAUSED';
-		const stateColor = playing ? [120, 255, 120] : [255, 120, 120];
-		drawText(`STATE: ${stateStr}`, x, y++, ...stateColor);
-		drawText(`isPlaying: ${playing}`, x, y++, 255, 210, 90);
-		drawText('CLICK ANYWHERE TO TOGGLE PLAYBACK', x, y++, 120, 205, 255);
-	} else {
-		drawText('LOADING VIDEO...', x, y++, 255, 180, 120);
-	}
+t.setup(async () => {
+	video = await t.loadVideo(VIDEO_URL).catch(() => null);
+	if (!video) return;
+	video.characters(' .:-=+*#%@').volume(0).loop(true);
+	await video.play();
 });
 
 t.mouseClicked(async () => {
 	if (!video) return;
-	if (video.isPlaying) {
-		video.pause();
-	} else {
-		await video.play();
+	if (video.isPlaying) video.pause();
+	else await video.play().catch(() => {});
+});
+
+t.draw(() => {
+	t.background(8, 6, 14);
+	t.printAlign('center', 'middle');
+	const { cols, rows } = t.grid;
+	const playing = video ? video.isPlaying : false;
+	const lensHeight = Math.max(8, Math.min(Math.round((cols - 16) * 0.5625), rows - 17));
+	const lensWidth = Math.round(lensHeight / 0.5625);
+	const bodyHeight = lensHeight + 4;
+	const bodyY =
+		-Math.floor(rows / 2) + 11 + Math.floor(bodyHeight / 2) + Math.max(0, Math.floor((rows - lensHeight - 17) / 2));
+	// The lens is the live video; the body tint and lamp ring follow isPlaying.
+	t.push();
+	t.translate(0, bodyY);
+	t.cellColor(playing ? 34 : 40, playing ? 92 : 38, playing ? 66 : 50);
+	t.rect(lensWidth + 8, bodyHeight);
+	if (video) t.image(video, lensWidth, lensHeight);
+	t.pop();
+	if (playing) {
+		t.charColor(255, 214, 120);
+		for (let lamp = 0; lamp < 12; lamp += 1) {
+			const angle = (lamp / 12) * Math.PI * 2 + performance.now() / 900;
+			const lampX = Math.round(Math.cos(angle) * (lensWidth / 2 + 3));
+			t.print('*', lampX, bodyY + Math.round(Math.sin(angle) * (lensHeight / 2 + 1)));
+		}
 	}
+	t.charColor(playing ? 140 : 190, playing ? 255 : 150, playing ? 190 : 90);
+	t.print(playing ? '*  [<]  [||]  [>]  *' : 'o  [<]  [||]  [>]  o', 0, bodyY + Math.ceil(bodyHeight / 2) + 1);
+});
+
+labelLayer.draw(() => {
+	t.clear();
+	const playing = video ? video.isPlaying : false;
+	drawLabel([
+		['TEXTMODEVIDEO.ISPLAYING', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: PLAYING-STATE FLAG', [140, 210, 255]],
+		['Getter flips as transport changes.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`isPlaying ${playing}`, [140, 255, 200]],
+		['CLICK: TOGGLE PLAYBACK', [255, 200, 80]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

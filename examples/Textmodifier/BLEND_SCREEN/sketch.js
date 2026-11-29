@@ -1,77 +1,97 @@
 /**
  * @title Textmodifier.BLEND_SCREEN
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const mode = t.BLEND_SCREEN;
-const modeName = 'BLEND_SCREEN';
-const accent = [100, 220, 255];
-const base = [85, 45, 120];
-const blendLayer = t.layers.add({ blendMode: mode, opacity: 0.8 });
-const labelLayer = t.layers.add();
+const blendLayer = t.layers.add({ fontSize, blendMode: t.BLEND_SCREEN });
+const labelLayer = t.layers.add({ fontSize });
+const state = { screen: true };
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawRect(x, y, w, h, ch, fg, bg) {
+	t.char(ch);
+	t.charColor(fg[0], fg[1], fg[2]);
+	t.cellColor(bg[0], bg[1], bg[2]);
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(x, y);
+	t.rect(w, h);
 	t.pop();
 }
 
+t.mousePressed(() => {
+	state.screen = !state.screen;
+});
+t.keyPressed((data) => {
+	if (data.key === ' ') state.screen = !state.screen;
+});
+
 t.draw(() => {
-	const time = t.frameCount * 0.036;
-	t.background(12, 8, 30);
-	const { cols, rows } = t.grid;
-	for (let y = -Math.floor(rows / 2); y < rows / 2; y += 3) {
-		for (let x = -Math.floor(cols / 2); x < cols / 2; x += 3) {
-			const wave = Math.sin(x * 0.2 + y * 0.08 + time);
-			t.push();
-			t.translate(x, y);
-			t.char(wave > 0 ? '~' : '.');
-			t.charColor(base[0], base[1] + wave * 28, base[2]);
-			t.cellColor(8, 4, 22);
-			t.rect(2, 2);
-			t.pop();
-		}
+	const rows = t.grid.rows;
+	const top = -Math.floor(rows / 2);
+	const safeTop = top + 12;
+	const centerY = Math.round((safeTop + top + rows) / 2);
+
+	t.background(36, 26, 58);
+	for (let x = -16; x <= 16; x += 8) {
+		drawRect(x, centerY, 5, 14, '|', [102, 78, 140], [65, 45, 95]);
+		drawRect(x, centerY + 1, 3, 10, 'H', [175, 150, 210], [115, 85, 140]);
+		drawRect(x, Math.max(safeTop, centerY - 6), 5, 2, '=', [255, 250, 255], [232, 224, 245]);
 	}
-	blendLayer.draw(() => {
-		t.clear();
-		for (let ring = 0; ring < 4; ring++) {
-			for (let i = 0; i < 18; i++) {
-				const angle = i * 20 + ring * 23 + t.frameCount * 1.3;
-				const radius = 6 + ring * 3.5 + Math.sin(time + i) * 2;
-				t.push();
-				t.rotateZ(angle);
-				t.translate(radius, Math.cos(time * 1.4 + i) * 2);
-				t.char(ring % 2 ? '*' : '+');
-				t.charColor(...accent);
-				t.cellColor(5, 30 + ring * 10, 45 + ring * 20);
-				t.rect(3, 3);
-				t.pop();
-			}
-		}
-	});
+});
+
+blendLayer.draw(() => {
+	const rows = blendLayer.grid.rows;
+	const top = -Math.floor(rows / 2);
+	const centerY = Math.round((top + 12 + top + rows) / 2);
+	const drift = Math.round(Math.sin(t.frameCount * 0.032) * 7);
+
+	t.clear();
+	blendLayer.blendMode(state.screen ? t.BLEND_SCREEN : t.BLEND_NORMAL);
+	blendLayer.opacity(0.92);
+
+	t.char('*');
+	t.charColor(195, 255, 232);
+	t.cellColor(120, 235, 195);
+	t.push();
+	t.translate(-7 + drift, centerY);
+	t.ellipse(15, 13);
+	t.pop();
+
+	t.char('+');
+	t.charColor(225, 208, 255);
+	t.cellColor(168, 132, 240);
+	t.push();
+	t.translate(7 - drift, centerY);
+	t.ellipse(15, 13);
+	t.pop();
 });
 
 labelLayer.draw(() => {
+	const { cols, rows } = labelLayer.grid;
+	const left = -Math.floor((cols - 1) / 2);
+	const top = -Math.floor(rows / 2);
+	const lines = [
+		['TEXTMODIFIER.BLEND_SCREEN', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SCREEN LIGHT LIFT', [140, 210, 255]],
+		['Projectors brighten dark arches,', [140, 160, 190]],
+		['while pale keystones stay bright.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`BLEND: ${state.screen ? 'SCREEN' : 'NORMAL'}`, [140, 255, 200]],
+		['CLICK/SPACE: TOGGLE SCR / NORMAL', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BLEND_SCREEN', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SCREEN LIGHT', x, y++, 100, 220, 255);
-	drawText('Dark areas lift upward.', x, y++, 140, 160, 190);
-	drawText('Highlights stay open.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawRect(left + 20.5, top + 6.5, 38, lines.length + 2, ' ', [6, 10, 22], [6, 10, 22]);
+	t.printAlign('left', 'top');
+	for (let row = 0; row < lines.length; row++) {
+		t.charColor(lines[row][1][0], lines[row][1][1], lines[row][1][2]);
+		t.print(lines[row][0], left + 3, top + 3 + row);
+	}
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

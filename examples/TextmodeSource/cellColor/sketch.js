@@ -1,65 +1,89 @@
 /**
  * @title TextmodeSource.cellColor
  */
-const IMAGE_URL = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=900&q=80';
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 8,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const labelLayer = t.layers.add();
-let techSource = null;
-let red = 40;
-let blue = 80;
+const labelLayer = t.layers.add({ fontSize });
 
-t.setup(async () => {
-	techSource = await t.loadImage(IMAGE_URL);
-	techSource.characters(' .:-=+*#%@');
-	techSource.charColorMode('fixed').charColor(255);
-	techSource.cellColorMode('fixed');
+const canvas = Object.assign(document.createElement('canvas'), { width: 240, height: 150 });
+const ctx = canvas.getContext('2d');
+let weave;
+let cellText = 'CELL COLOR: RGB(0,0,0)';
+
+// White threads on black leave the dyed cell color visible between them.
+function paintWeave(offset) {
+	ctx.fillStyle = '#000000';
+	ctx.fillRect(0, 0, 240, 150);
+	ctx.lineWidth = 9;
+	ctx.strokeStyle = '#ffffff';
+	ctx.strokeRect(7, 7, 226, 136);
+	ctx.lineWidth = 13;
+	for (let x = -180; x < 420; x += 40) {
+		ctx.beginPath();
+		ctx.moveTo(x + offset, -10);
+		ctx.lineTo(x + offset + 120, 160);
+		ctx.stroke();
+	}
+}
+
+t.setup(() => {
+	weave = t.createTexture(canvas);
+	weave.characters(' .:-=+*#%@');
+	weave.charColorMode('fixed').charColor(240, 245, 255);
 });
 
 t.draw(() => {
 	t.background(6, 10, 22);
+	if (!weave) return;
 
-	if (!techSource) return;
+	const time = t.frameCount * 0.01;
+	const red = Math.round(120 + 100 * Math.sin(time));
+	const green = Math.round(90 + 70 * Math.sin(time + 2.1));
+	const blue = Math.round(150 + 80 * Math.sin(time + 4.2));
+	weave.cellColor(red, green, blue);
+	cellText = `CELL COLOR: RGB(${red},${green},${blue})`;
+	paintWeave((t.frameCount * 1.4) % 40);
 
-	const time = t.frameCount * 0.04;
-	red = Math.round(40 + 40 * Math.sin(time));
-	blue = Math.round(80 + 40 * Math.cos(time * 0.7));
-
-	techSource.cellColor(red, 40, blue);
-
+	const imageWidth = Math.min(t.grid.cols - 4, Math.round((t.grid.rows - 13) * 1.6));
 	t.push();
-	t.translate(0, 0);
-	t.image(techSource, 24, 14);
+	t.translate(0, 5.5);
+	t.image(weave, imageWidth, Math.round(imageWidth / 1.6));
 	t.pop();
 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODESOURCE.CELLCOLOR', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SET CONSTANT CELL COLOR', x, y++, 100, 220, 255);
-	drawText('Sets color used in fixed coloring mode.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`CELL COLOR: RGB(${red},40,${blue})`, x, y++, 140, 190, 255);
+	drawLabel([
+		['TEXTMODESOURCE.CELLCOLOR', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: DYED CELL BACKGROUND', [140, 210, 255]],
+		['cellColor() dyes every cell it covers.', [140, 160, 190]],
+		['Glyph ink stays white over the dye.', [140, 160, 190]],
+		[cellText, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

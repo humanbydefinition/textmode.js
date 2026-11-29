@@ -1,93 +1,94 @@
 /**
  * @title conversion.TextmodeConversionManager.has
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight });
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const slots = ['brightness', 'neon-scan', 'halftone', 'ghost'];
+const state = { shader: null };
 
-const labelLayer = t.layers.add();
-let hasCustom = false;
-let pulseShader = null;
+const stubFrag = `#version 300 es
+precision highp float;
+layout(location = 0) out vec4 color;
+void main() { color = vec4(0.0); }`;
+
+function toggleNeonScan() {
+	if (!state.shader) return;
+	if (t.conversions.has('neon-scan')) {
+		t.conversions.unregister('neon-scan');
+		return;
+	}
+	t.conversions.register({
+		id: 'neon-scan',
+		createShader: () => state.shader,
+		createUniforms: (context) => context.createBaseUniforms(),
+	});
+}
 
 t.setup(async () => {
-	const vert = `#version 300 es
-		in vec4 a_position;
-		in vec2 a_uv;
-		out vec2 v_uv;
-		void main() {
-			gl_Position = a_position;
-			v_uv = a_uv;
-		}
-	`;
-
-	const frag = `#version 300 es
-		precision highp float;
-		in vec2 v_uv;
-		uniform sampler2D u_image;
-		layout(location = 0) out vec4 o_character;
-		layout(location = 1) out vec4 o_primaryColor;
-		layout(location = 2) out vec4 o_secondaryColor;
-		void main() {
-			vec4 col = texture(u_image, v_uv);
-			o_character = vec4(col.r, 0.0, 0.0, 0.0);
-			o_primaryColor = vec4(col.rgb, 1.0);
-			o_secondaryColor = vec4(0.0, 0.0, 0.0, 1.0);
-		}
-	`;
-
-	pulseShader = await t.createShader(vert, frag);
+	state.shader = await t.createMaterialShader(stubFrag);
+	toggleNeonScan();
+});
+t.mouseClicked(toggleNeonScan);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleNeonScan();
 });
 
 t.draw(() => {
-	t.background(6, 8, 20);
-	hasCustom = t.conversions.has('custom-mode');
-});
-
-t.mouseClicked(() => {
-	if (hasCustom) {
-		t.conversions.unregister('custom-mode');
-	} else {
-		t.conversions.register({
-			id: 'custom-mode',
-			createShader: () => pulseShader,
-			createUniforms: (ctx) => ({ u_image: ctx.source.texture }),
-		});
+	t.background(14, 18, 10);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const availableRows = Math.max(10, Math.floor(t.grid.rows / 2) - safeTop - 1);
+	const cardWidth = Math.max(18, Math.min(26, Math.floor((t.grid.cols - 6) / 2)));
+	const startY = safeTop + Math.floor((availableRows - 12) / 2) + 2;
+	const probeIndex = Math.floor(t.secs * 1.5) % slots.length;
+	t.printAlign('center', 'middle');
+	for (let index = 0; index < slots.length; index += 1) {
+		const slotId = slots[index];
+		const found = t.conversions.has(slotId);
+		const cardX = (index % 2 === 0 ? -1 : 1) * (Math.floor(cardWidth / 2) + 1);
+		const cardY = startY + Math.floor(index / 2) * 7;
+		const active = index === probeIndex;
+		t.translate(cardX, cardY);
+		t.char(' ');
+		t.cellColor(found ? 24 : 34, found ? 36 : 18, found ? 16 : 18);
+		t.rect(cardWidth, 5);
+		t.charColor(active ? 255 : 210, active ? 235 : 220, active ? 120 : 190);
+		t.print(active ? `> ${slotId.toUpperCase()} <` : slotId.toUpperCase(), 0, -1);
+		t.charColor(found ? 150 : 255, found ? 245 : 115, found ? 95 : 105);
+		const pulse = active && Math.floor(t.secs * 4) % 2 === 0 ? '*' : 'o';
+		t.print(found ? `${pulse} [FOUND]` : `${pulse} [MISSING]`, 0, 1);
+		t.resetMatrix();
 	}
 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const isDefault = t.conversions.has('brightness');
-
-	drawText('CONVERSION.HAS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: CHECK REGISTERED STRATEGY', x, y++, 100, 220, 255);
-	drawText('Performs a key lookup in conversions.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`has('brightness') : ${isDefault}`, x, y++, 180, 255, 180);
-	drawText(
-		`has('custom-mode'): ${hasCustom}`,
-		x,
-		y++,
-		hasCustom ? 180 : 255,
-		hasCustom ? 255 : 120,
-		hasCustom ? 180 : 120
-	);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(hasCustom ? 'Click to unregister.' : 'Click to register custom-mode.', x, y++, 120, 205, 255);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5);
+	t.rect(38, 7);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('CONVERSION.MANAGER.HAS', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('has(id) checks registered filters', left + 3, top + 5);
+	t.charColor(140, 255, 200);
+	t.print(`has('neon-scan'): ${t.conversions.has('neon-scan')}`, left + 3, top + 6);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE: TOGGLE NEON-SCAN', left + 3, top + 7);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

@@ -1,13 +1,9 @@
 /**
  * @title Textmodifier.ease
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
-
-const labelLayer = t.layers.add();
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const labelLayer = t.layers.add({ fontSize });
 const duration = 120;
 const curves = [
 	{ name: 'linear', char: 'o', y: -6, color: [120, 190, 255] },
@@ -17,63 +13,68 @@ const curves = [
 	{ name: 'outBounce', char: 'b', y: 6, color: [190, 160, 255] },
 ];
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function plot(x, y, char, r, g, b) {
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
 	t.push();
-	t.translate(Math.round(x), y);
-	t.charColor(r, g, b);
-	t.char(char);
-	t.point();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	t.background(5, 8, 18);
+	t.printAlign('left', 'top');
 
+	// One shared amount cycles from 0 to 1; every curve shapes it differently.
 	const amount = (t.frameCount % duration) / duration;
-	const labelWidth = 10;
-	const width = Math.max(8, Math.min(24, t.grid.cols - labelWidth - 10));
-	const totalWidth = labelWidth + 2 + width;
-	const labelX = -Math.floor(totalWidth / 2);
-	const left = labelX + labelWidth + 2;
 
-	for (const curve of curves) {
+	// Build the track layout from the current grid instead of fixed columns.
+	const nameWidth = Math.max(...curves.map((curve) => curve.name.length));
+	const trackWidth = Math.max(8, Math.min(24, t.grid.cols - nameWidth - 10));
+	const totalWidth = nameWidth + 2 + trackWidth;
+	const nameX = -Math.floor(totalWidth / 2);
+	const trackX = nameX + nameWidth + 2;
+
+	// The five tracks keep fixed rows, and each name sits one row above them.
+	curves.forEach((curve) => {
 		const eased = t.ease(curve.name, amount);
-		const x = t.lerp(left, left + width, eased);
-		const [r, g, b] = curve.color;
-
-		drawText(curve.name, labelX, curve.y - 1, r, g, b);
-
-		for (let step = 0; step <= width; step++) {
-			plot(left + step, curve.y, '-', 70, 95, 140);
-		}
-
-		plot(x, curve.y, curve.char, r, g, b);
-	}
+		const markerX = Math.round(t.lerp(trackX, trackX + trackWidth, eased));
+		t.charColor(curve.color[0], curve.color[1], curve.color[2]);
+		t.print(curve.name, nameX, curve.y - 1);
+		t.charColor(70, 95, 140);
+		t.print('-'.repeat(trackWidth + 1), trackX, curve.y);
+		t.charColor(curve.color[0], curve.color[1], curve.color[2]);
+		t.print(curve.char, markerX, curve.y);
+	});
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
 	const amount = (t.frameCount % duration) / duration;
-
-	drawText('TEXTMODIFIER.EASE', x, y++, 100, 255, 140);
-	drawText('----------------------', x, y++, 80, 100, 150);
-	drawText('CURVES IN MOTION', x, y++, 100, 220, 255);
-	drawText('same amount, different timing', x, y++, 140, 160, 190);
-	drawText(`amount: ${amount.toFixed(2)}`, x, y++, 220, 230, 255);
+	drawLabel([
+		['TEXTMODIFIER.EASE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: EASING CURVES', [140, 210, 255]],
+		['One amount feeds all five curves.', [140, 160, 190]],
+		['Each curve shapes it differently.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`AMOUNT: ${amount.toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

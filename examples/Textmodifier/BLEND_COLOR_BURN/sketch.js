@@ -4,74 +4,90 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const blendLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16, blendMode: t.BLEND_COLOR_BURN });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const state = { useBlend: true };
+
+function toggleBlend() {
+	state.useBlend = !state.useBlend;
+	blendLayer.blendMode(state.useBlend ? t.BLEND_COLOR_BURN : t.BLEND_NORMAL);
+}
+t.mouseClicked(toggleBlend);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleBlend();
 });
 
-const mode = t.BLEND_COLOR_BURN;
-const modeName = 'BLEND_COLOR_BURN';
-const accent = [120, 50, 70];
-const base = [220, 170, 110];
-const blendLayer = t.layers.add({ blendMode: mode, opacity: 0.82 });
-const labelLayer = t.layers.add();
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
 t.draw(() => {
-	const time = t.frameCount * 0.034;
-	t.background(50, 34, 22);
-	const { cols, rows } = t.grid;
-	for (let y = -Math.floor(rows / 2); y < rows / 2; y += 3) {
-		for (let x = -Math.floor(cols / 2); x < cols / 2; x += 3) {
-			const wave = Math.sin(x * 0.13 - y * 0.15 + time);
-			t.push();
-			t.translate(x, y);
-			t.char(wave > 0 ? '%' : '+');
-			t.charColor(base[0], base[1] + wave * 28, base[2]);
-			t.cellColor(52, 28, 16);
-			t.rect(2, 2);
-			t.pop();
-		}
+	t.background(24, 34, 48);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 12;
+	const areaHeight = Math.max(8, Math.floor(t.grid.rows / 2) - safeTop - 1);
+	const cardWidth = Math.max(6, Math.floor((t.grid.cols - 12) / 5));
+	const totalWidth = cardWidth * 5 + 4;
+	const startX = -Math.floor(totalWidth / 2) + Math.floor(cardWidth / 2);
+	const centerY = safeTop + Math.floor(areaHeight / 2);
+	for (let card = 0; card < 5; card += 1) {
+		const mix = card / 4;
+		const red = Math.round(185 + mix * 65);
+		const green = Math.round(230 - mix * 20);
+		const blue = Math.round(248 - mix * 68);
+		t.push();
+		t.translate(startX + card * (cardWidth + 1), centerY);
+		t.char('.');
+		t.cellColor(red, green, blue);
+		t.charColor(red - 35, green - 35, blue - 35);
+		t.rect(cardWidth, areaHeight);
+		t.pop();
 	}
-	blendLayer.draw(() => {
-		t.clear();
-		for (let ring = 0; ring < 5; ring++) {
-			for (let i = 0; i < 14; i++) {
-				const angle = i * 25.7 + ring * 18 - t.frameCount * 1.2;
-				const radius = 5 + ring * 3.8 + Math.sin(time * 2 + i) * 2;
-				t.push();
-				t.rotateZ(angle);
-				t.translate(radius, Math.cos(time + i) * 2);
-				t.char(ring % 2 ? '#' : 'X');
-				t.charColor(...accent);
-				t.cellColor(24 + ring * 10, 5, 10 + ring * 6);
-				t.rect(4, 3);
-				t.pop();
-			}
-		}
-	});
+});
+
+blendLayer.draw(() => {
+	t.clear();
+	const safeTop = -Math.floor(blendLayer.grid.rows / 2) + 12;
+	const areaHeight = Math.max(8, Math.floor(blendLayer.grid.rows / 2) - safeTop - 1);
+	const centerY = safeTop + Math.floor(areaHeight / 2);
+	const stampSize = Math.max(4, Math.min(8, Math.floor(areaHeight * 0.45)));
+	const spanX = Math.max(6, Math.floor(blendLayer.grid.cols * 0.28));
+	for (let index = 0; index < 3; index += 1) {
+		const offset = (index - 1) * Math.floor(spanX * 0.8) + Math.sin(t.secs * 1.3 + index) * 4;
+		const crimson = index % 2 === 0;
+		t.push();
+		t.translate(offset, centerY);
+		t.rotateZ(45 + t.secs * (crimson ? 36 : -36));
+		t.char('#');
+		t.cellColor(crimson ? 220 : 85, crimson ? 75 : 135, crimson ? 95 : 245);
+		t.charColor(crimson ? 250 : 140, crimson ? 120 : 185, crimson ? 140 : 255);
+		t.rect(stampSize, stampSize);
+		t.pop();
+	}
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BLEND_COLOR_BURN', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: BURN SHADOWS', x, y++, 100, 220, 255);
-	drawText('Color compresses darker.', x, y++, 140, 160, 190);
-	drawText('Motion leaves dense marks.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5);
+	t.rect(38, 7);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('TEXTMODIFIER.BLEND_COLOR_BURN', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('Top stamps burn shadows into pastels', left + 3, top + 5);
+	t.charColor(140, 255, 200);
+	t.print(`MODE: ${state.useBlend ? 'COLOR_BURN' : 'NORMAL'}`, left + 3, top + 6);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE: TOGGLE BLEND MODE', left + 3, top + 7);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

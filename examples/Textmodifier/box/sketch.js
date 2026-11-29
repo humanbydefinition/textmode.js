@@ -4,55 +4,94 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-let spin = 0;
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.char(' ');
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
+let crateWidth = 0;
+let crateHeight = 0;
+let crateDepth = 0;
+
 t.draw(() => {
-	t.background(6, 8, 18);
-	const time = t.frameCount * 0.025;
-	spin = (time * 40) % 360;
-	t.perspective(58, 0.1, 4096);
-	t.camera(18, -10, 42, 0, 0, 0);
-	t.ambientLight(24, 28, 38);
-	t.pointLight([255, 210, 140], { x: 18, y: -18, z: 28 });
+	t.background(12, 9, 15);
+	const { cols, rows } = t.grid;
+	const scale = cols / 30;
+	const lookY = 6.1 * scale - 5;
+	const distance = Math.min(rows * 1.35, cols * 2.4);
+	const yaw = -34 + 10 * Math.sin(t.frameCount * 0.015);
+	crateWidth = 20 * scale;
+	crateHeight = 11 * scale;
+	crateDepth = 14 * scale;
+
+	t.perspective(52, 0.1, 4096);
+	t.camera(0, lookY - distance * 0.3, distance, 0, lookY, 0);
+	t.ambientLight(24, 22, 30);
+	t.pointLight([255, 176, 96], { x: -22 * scale, y: -16 * scale, z: 24 * scale });
+
+	// A dock edge behind the crate gives the scene a horizon.
+	t.char('-');
+	t.charColor(44, 46, 60);
+	t.cellColor(10, 10, 16);
 	t.push();
-	t.translate(5, 1, 0);
-	t.rotateY(spin);
-	t.rotateX(18);
+	t.translate(0, 6.1 * scale + (crateHeight / 2 + 0.6) * scale, -10 * scale);
+	t.box(34 * scale, 0.8 * scale, 1.4 * scale);
+	t.pop();
+
+	// Featured call: one box with three independent dimensions.
+	t.push();
+	t.translate(0, 6.1 * scale, 0);
+	t.rotateY(yaw);
+	t.rotateX(-7);
 	t.char('#');
-	t.charColor(140, 220, 255);
-	t.cellColor(16, 24, 42);
-	t.box(9, 7, 8);
+	t.charColor(245, 186, 118);
+	t.cellColor(38, 26, 18);
+	t.box(crateWidth, crateHeight, crateDepth);
+	// Steel straps reuse the call with thin dimensions.
+	t.charColor(132, 142, 164);
+	t.cellColor(22, 26, 34);
+	for (const offset of [-3.2, 3.2]) {
+		t.push();
+		t.translate(0, offset * scale, 0);
+		t.box(crateWidth + 1.6 * scale, 2 * scale, crateDepth + 1.6 * scale);
+		t.pop();
+	}
 	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BOX', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: 3D BOX', x, y++, 100, 220, 255);
-	drawText('Width, height, and depth vary.', x, y++, 140, 160, 190);
-	drawText('Camera and light reveal depth.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`SPIN: ${spin.toFixed(1)}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.BOX', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: WIDTH HEIGHT DEPTH', [140, 210, 255]],
+		['t.box(w, h, d) builds a 3D box.', [140, 160, 190]],
+		[`W ${Math.round(crateWidth)} H ${Math.round(crateHeight)} D ${Math.round(crateDepth)} CELLS`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

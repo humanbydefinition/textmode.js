@@ -1,52 +1,77 @@
 /**
  * @title Textmodifier.pop
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const labelLayer = t.layers.add({ fontSize });
 
-const labelLayer = t.layers.add();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	t.background(6, 10, 22);
-	const time = t.frameCount * 0.03;
+	const time = t.frameCount * 0.04;
+	const halfWidth = Math.floor(t.grid.cols / 2);
+
 	t.push();
-	t.rotateZ(time * 30);
-	t.translate(10, 0);
-	t.char('#');
-	t.charColor(140, 255, 180);
-	t.rect(4, 3);
+	// Shift the chain right on wide grids so the label stays clear.
+	t.translate(halfWidth > 26 ? 10 : 0, 0);
+
+	// Four jointed limbs form one articulated chain.
+	for (let joint = 0; joint < 4; joint++) {
+		t.push();
+		t.rotateZ(Math.sin(time + joint * 0.8) * 35);
+		t.charColor(56, 189, 248);
+		t.char('-');
+		t.line(0, 0, 8, 0);
+
+		// The nested satellite keeps its own frame and style.
+		t.push();
+		t.translate(8, 0);
+		t.rotateZ((time * 60) % 360);
+		t.charColor(244, 114, 182);
+		t.char('*');
+		t.rect(3, 2);
+		t.pop(); // pop() restores the joint frame.
+
+		t.pop(); // pop() returns to the chain root.
+		t.rotateZ((joint * 90 + time * 10) % 360);
+	}
 	t.pop();
-	t.charColor(255, 210, 120);
-	t.char('+');
-	t.rect(5, 1);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.POP', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: RESTORE STATE', x, y++, 100, 220, 255);
-	drawText('pop() returns to prior state.', x, y++, 140, 160, 190);
-	drawText('Center mark is not rotated.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('API: t.pop()', x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.POP', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: MATRIX STACK RESTORE', [140, 210, 255]],
+		['pop() restores the frame saved by', [140, 160, 190]],
+		['the matching push(), style included.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['PUSH: TRANSFORMS ONE LIMB', [140, 255, 200]],
+		['POP: RESUMES THE PARENT FRAME', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

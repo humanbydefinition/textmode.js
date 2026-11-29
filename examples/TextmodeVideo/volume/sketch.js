@@ -1,81 +1,90 @@
 /**
  * @title TextmodeVideo.volume
- * @author Assistant
  */
 const VIDEO_URL = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const labelLayer = t.layers.add();
-let video = null;
-let audioEnabled = false;
-let level = 0;
-
-t.setup(async () => {
-	video = await t.loadVideo(VIDEO_URL);
-	video.characters(' .:-=+*#%@');
-	video.loop();
-	await video.play();
-});
-
-t.draw(() => {
-	t.background(6, 8, 20);
-	if (!video) return;
-
-	t.image(video);
-
-	if (audioEnabled) {
-		const halfHeight = t.grid.rows / 2;
-		const normalizedY = (t.mouse.y + halfHeight) / t.grid.rows;
-		level = 1 - Math.max(0, Math.min(1, normalizedY));
-		video.volume(level);
-	}
-});
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function drawLabel(rows) {
+	const { cols, rows: totalRows } = labelLayer.grid;
+	const left = -Math.floor((cols - 1) / 2);
+	const top = -Math.floor(totalRows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODEVIDEO.VOLUME', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: AUDIO VOLUME AMPLITUDE', x, y++, 100, 220, 255);
-	drawText('Controls video audio loudness.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-
-	if (video) {
-		if (audioEnabled) {
-			drawText(`VOLUME LEVEL: ${level.toFixed(2)}`, x, y++, 255, 210, 90);
-			drawText('MOVE MOUSE VERTICALLY FOR VOLUME', x, y++, 120, 205, 255);
-		} else {
-			drawText('CLICK ANYWHERE TO UNMUTE AUDIO', x, y++, 255, 120, 120);
-		}
-	} else {
-		drawText('LOADING VIDEO...', x, y++, 255, 180, 120);
-	}
+let video = null;
+let level = 0.6;
+t.setup(async () => {
+	video = await t.loadVideo(VIDEO_URL).catch(() => null);
+	if (!video) return;
+	video.characters(' .:-=+*#%@').loop(true).volume(level);
+	await video.play();
+});
+t.mouseMoved(() => {
+	if (!Number.isFinite(t.mouse.y)) return;
+	const fraction = Math.max(0, Math.min(1, (t.grid.rows / 2 - t.mouse.y) / t.grid.rows));
+	level = fraction;
+	if (video) video.volume(level);
+});
+t.mouseClicked(() => {
+	if (!video) return;
+	video.videoElement.muted = !video.videoElement.muted;
+});
+t.draw(() => {
+	t.background(7, 10, 20);
+	t.printAlign('center', 'middle');
+	const muted = !video || video.videoElement.muted;
+	const frameHeight = Math.min(Math.max(6, t.grid.rows - 20), Math.round(((t.grid.cols - 8) * 9) / 16));
+	const frameWidth = Math.round((frameHeight * 16) / 9);
+	const meterY = 3 + Math.floor(frameHeight / 2) + 3;
+	const barLength = Math.min(14, frameWidth);
+	const leftLit = Math.round(level * barLength * (0.7 + 0.3 * Math.sin(t.secs * 6)));
+	const rightLit = Math.round(level * barLength * (0.7 + 0.3 * Math.cos(t.secs * 5.4)));
+	t.push();
+	t.translate(0, 3);
+	t.cellColor(18, 26, 46);
+	t.rect(frameWidth + 2, frameHeight + 2);
+	if (video) t.image(video, frameWidth, frameHeight);
+	t.pop();
+	t.charColor(...(muted ? [90, 110, 150] : [110, 235, 175]));
+	t.print(`L ${'#'.repeat(leftLit)}${'.'.repeat(barLength - leftLit)}`, 0, meterY);
+	t.print(`R ${'#'.repeat(rightLit)}${'.'.repeat(barLength - rightLit)}`, 0, meterY + 1);
+	t.print(`LEVEL ${Math.round(level * 100)}%  ${muted ? 'MUTED' : 'LIVE'}`, 0, meterY + 3);
 });
 
-t.mouseClicked(async () => {
-	if (!video || audioEnabled) return;
-
-	video.videoElement.muted = false;
-	audioEnabled = true;
-	await video.play();
+labelLayer.draw(() => {
+	t.clear();
+	const muted = !video || video.videoElement.muted;
+	drawLabel([
+		['TEXTMODEVIDEO.VOLUME', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: OUTPUT GAIN AND MUTE', [140, 210, 255]],
+		['volume(level) sets the gain 0..1.', [140, 160, 190]],
+		['The clip starts muted; click unmutes.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`LEVEL: ${Math.round(level * 100)}%  ${muted ? 'MUTED' : 'LIVE'}`, [140, 255, 200]],
+		['MOVE Y: SET GAIN  CLICK: MUTE', [255, 200, 80]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

@@ -4,95 +4,85 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const overlayLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const state = { phase: 0, fast: false, planeX: 0 };
 
-const starLayer = t.layers.add({ opacity: 0.7 });
-const waveLayer = t.layers.add({ blendMode: t.BLEND_ADDITIVE });
-const labelLayer = t.layers.add();
+function toggleTempo() {
+	state.fast = !state.fast;
+}
+t.mouseClicked(toggleTempo);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleTempo();
+});
 
 t.draw(() => {
-	t.background(8, 10, 24);
-
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-
-	t.push();
-	t.charColor(25, 35, 65);
-	for (let y = -hh + (hh % 4); y <= hh; y += 4) {
-		for (let x = -hw + (hw % 8); x <= hw; x += 8) {
-			t.print('+', x, y);
-		}
+	t.background(8, 14, 28);
+	const topRow = -Math.floor(t.grid.rows / 2) + 12 + Math.max(0, Math.floor((t.grid.rows - 30) / 2));
+	const scroll = Math.floor(t.frameCount * 0.2);
+	t.printAlign('left', 'top');
+	for (let row = 0; row < 12; row++) {
+		const gate = ((row + scroll) % 4) + 2;
+		t.charColor(32, 130, 92);
+		t.cellColor(10, 22, 38);
+		t.print('~'.repeat(5) + ' '.repeat(18) + '~'.repeat(5), -14, topRow + row);
+		t.charColor(55, 215, 145);
+		t.print('|', -gate, topRow + row);
+		t.print('|', gate, topRow + row);
 	}
-	t.pop();
+	t.charColor(120, 235, 180);
+	t.cellColor(8, 14, 28);
+	t.print('RUNWAY HORIZON CONTOURS', -11, topRow + 13);
 });
 
-starLayer.draw(() => {
+overlayLayer.draw(() => {
 	t.clear();
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const time = t.frameCount * 0.02;
-	const chars = ['.', '·', '*', '+'];
-
-	t.push();
-	t.charColor(140, 90, 255);
-	for (let i = 0; i < 36; i++) {
-		const seed = i * 137.5;
-		const speed = 0.3 + (i % 3) * 0.2;
-		const x = Math.floor(((seed + time * speed * 20) % (hw * 2 + 10)) - hw - 5);
-		const y = Math.floor(((seed * 2.3) % (hh * 2)) - hh);
-		const charIdx = (i + Math.floor(time * 2)) % chars.length;
-		t.print(chars[charIdx], x, y);
-	}
-	t.pop();
-});
-
-waveLayer.draw(() => {
-	t.clear();
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const time = t.frameCount * 0.04;
-	const mx = isFinite(t.mouse.x) ? t.mouse.x : Math.sin(time * 1.5) * (hw * 0.5);
-	const my = isFinite(t.mouse.y) ? t.mouse.y : Math.cos(time * 1.2) * (hh * 0.4);
-
-	t.push();
-	for (let x = -hw; x <= hw; x++) {
-		const normX = x / (hw || 1);
-		const wave1 = Math.sin(normX * Math.PI * 3 + time * 2) * 4;
-		const wave2 = Math.cos(normX * Math.PI * 5 - time * 1.5) * 2;
-		const py = Math.floor(wave1 + wave2 + my * 0.3);
-		const isNear = Math.abs(x - mx) < 4;
-
-		t.charColor(isNear ? 235 : 70, isNear ? 250 : 220, 255);
-		t.cellColor(isNear ? 40 : 12, isNear ? 30 : 15, isNear ? 70 : 35);
-		t.print(isNear ? '#' : '=', x, py);
-	}
-	t.pop();
+	state.phase += state.fast ? 0.085 : 0.035;
+	const topRow =
+		-Math.floor(overlayLayer.grid.rows / 2) + 12 + Math.max(0, Math.floor((overlayLayer.grid.rows - 30) / 2));
+	const x = Math.round(Math.sin(state.phase) * 9);
+	const y = topRow + 5 + Math.round(Math.cos(state.phase * 2) * 3);
+	state.planeX = x;
+	t.printAlign('left', 'top');
+	t.charColor(255, 195, 75);
+	t.cellColor(38, 28, 10, 180);
+	t.print('[-^-]', x - 2, y, { markup: false });
+	t.charColor(95, 245, 175);
+	t.cellColor(12, 34, 28, 190);
+	t.print(`HUD ${state.fast ? 'FAST' : 'CRUISE'} X:${x}`, -9, topRow + 11);
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODELAYER.DRAW', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER RENDER CALLBACK', [140, 210, 255]],
+		['Each layer draws its own grid pass.', [140, 160, 190]],
+		[`HUD: ${state.fast ? 'FAST' : 'CRUISE'} | PLANE X=${state.planeX}`, [140, 255, 200]],
+		['CLICK OR SPACE: TOGGLE HUD TEMPO', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map((item) => [...item[0]].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(8, 10, 24, 220);
-	t.charColor(70, 220, 255);
-	t.print('TEXTMODELAYER.DRAW', left, top);
-	t.charColor(50, 70, 110);
-	t.print('------------------------------------', left, top + 1);
-	t.charColor(140, 90, 255);
-	t.print('CONCEPT: DEDICATED LAYER CALLBACKS', left, top + 2);
-	t.charColor(170, 190, 230);
-	t.print('Each layer executes its own loop.', left, top + 3);
-	t.charColor(70, 220, 255);
-	t.print('BASE: GRID  MID: STARS  TOP: WAVES', left, top + 4);
-	t.charColor(140, 90, 255);
-	t.print(`FRAME: ${t.frameCount} (INDEPENDENT BUFFERS)`, left, top + 5);
-	t.charColor(235, 250, 255);
-	t.print('MOVE MOUSE TO MODULATE WAVE PHASE', left, top + 6);
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach((item, index) => {
+		t.charColor(item[1][0], item[1][1], item[1][2]);
+		t.print(item[0], left + 3, top + 3 + index, { markup: false });
+	});
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+});

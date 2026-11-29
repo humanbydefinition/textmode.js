@@ -4,12 +4,12 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-
-t.mousePressed(() => {
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+t.mouseClicked(() => {
+	// noLoop() halts automatic frames; the next click calls loop() again.
 	if (t.isLooping()) {
 		t.noLoop();
 		t.redraw();
@@ -19,77 +19,75 @@ t.mousePressed(() => {
 });
 
 t.draw(() => {
-	const looping = t.isLooping();
+	const running = t.isLooping();
 	t.background(14, 8, 20);
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const time = t.frameCount * 0.04;
+	const activeGlyphs = '@#Oo. ';
+	const frozenGlyphs = '+x:.';
+	const glyphs = running ? activeGlyphs : frozenGlyphs;
 
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.04;
-
-	const activeChars = ['@', '#', 'O', 'o', '.', ' '];
-	const frozenChars = ['+', 'x', ':', '.'];
-
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const dist = Math.hypot(x, y);
-			const coral = Math.sin(dist * 0.3 - tm) * Math.cos(Math.atan2(y, x) * 5 + tm);
-			const norm = (coral + 1) * 0.5;
-
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			// Radial bands around the center form the coral pattern.
+			const distance = Math.hypot(x, y);
+			const angle = Math.atan2(y, x);
+			const coral = Math.sin(distance * 0.3 - time) * Math.cos(angle * 5 + time);
+			const level = (coral + 1) * 0.5;
+			const glyphIndex = Math.min(glyphs.length - 1, Math.floor(level * glyphs.length));
 			t.push();
 			t.translate(x, y);
-
-			if (looping) {
-				const idx = Math.floor(norm * (activeChars.length - 1));
+			if (running) {
 				t.charColor(140, 60, 200);
 				t.cellColor(28, 12, 40);
-				t.char(activeChars[idx]);
 			} else {
-				const idx = Math.floor(norm * (frozenChars.length - 1));
 				t.charColor(200, 240, 255);
 				t.cellColor(20, 30, 45);
-				t.char(frozenChars[idx]);
 			}
-
+			t.char(glyphs[glyphIndex]);
 			t.point();
 			t.pop();
 		}
 	}
 });
 
-labelLayer.draw(() => {
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const looping = t.isLooping();
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.NOLOOP', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: HYPERBOLIC CORAL FOSSILIZATION', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('noLoop() halts automatic per-frame calls.', x, y++);
-	t.print('Click toggles noLoop() and loop().', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	if (looping) {
-		t.charColor(140, 255, 180);
-		t.print('STATE: LOOPING (ORGANIC GROWTH)', x, y++);
-	} else {
-		t.charColor(200, 240, 255);
-		t.print('STATE: PAUSED (FOSSIL BLUEPRINT)', x, y++);
-	}
-	t.charColor(255, 220, 140);
-	t.print('CLICK TO TOGGLE NOLOOP', x, y++);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+labelLayer.draw(() => {
+	const running = t.isLooping();
+	const hint = running ? 'Click to halt the loop.' : 'Click again to resume the loop.';
+	drawLabel([
+		['TEXTMODIFIER.NOLOOP', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: RADIAL CORAL BANDS', [140, 210, 255]],
+		['noLoop() halts automatic draw calls.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`ISLOOPING: ${running}`, [140, 255, 200]],
+		[`FRAME: ${t.frameCount % 100000}`, [140, 255, 200]],
+		[hint, running ? [255, 200, 80] : [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
+	if (!t.isLooping()) t.redraw();
 });

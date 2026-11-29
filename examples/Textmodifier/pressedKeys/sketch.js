@@ -1,93 +1,97 @@
 /**
  * @title Textmodifier.pressedKeys
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-const labelLayer = t.layers.add();
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
 
-function drawText(txt, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(txt, x, y);
-	t.pop();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const stringCount = 9;
+const energy = new Array(stringCount).fill(0);
+let lastKey = 'NONE';
+let plucks = 0;
+
+// Every character of the key name selects a string, so 'ArrowUp' is not read as 'p'.
+function keyIndex(key) {
+	return [...key].reduce((total, character) => total + character.codePointAt(0), 0) % stringCount;
 }
 
+function drawLabel(lines) {
+	const { cols, rows } = labelLayer.grid;
+	const [left, top] = [-Math.floor((cols - 1) / 2), -Math.floor(rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.rect(width, lines.length + 2);
+	t.pop();
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+t.keyPressed((data) => {
+	lastKey = (data.key === ' ' ? 'SPACE' : data.key).toUpperCase();
+	energy[keyIndex(data.key)] = 1;
+	plucks = (plucks + 1) % 1000;
+});
+
 t.draw(() => {
-	t.background(10, 15, 20);
+	t.background(12, 6, 16);
+	const { cols, rows } = t.grid;
+	const halfCols = Math.floor(cols / 2);
+	const halfHeight = Math.floor(rows / 2);
+	const spacing = Math.min(6, (cols - 4) / (stringCount - 1));
+	const heldStrings = new Set(t.pressedKeys.map(keyIndex));
+	for (let index = 0; index < stringCount; index++) {
+		energy[index] = heldStrings.has(index) ? 1 : energy[index] * 0.988;
+		const vibration = energy[index];
+		const amplitude = 0.15 + vibration * 2.8;
+		const stringX = Math.round((index - (stringCount - 1) / 2) * spacing);
+		const phase = t.secs * (4 + vibration * 10) + index * 1.3;
+		if (vibration > 0.18) {
+			// A pluck marker hangs above a vibrating string.
+			t.charColor(255, 180 + vibration * 60, 120);
+			const markerX = stringX + Math.round(Math.sin(t.secs * 3 + index) * amplitude);
+			t.print('*', markerX, -halfHeight + 2);
+		}
+		if (vibration > 0.5) t.charColor(255, 200, 120);
+		else if (vibration > 0.12) t.charColor(224, 96, 156);
+		else t.charColor(106, 54, 100);
 
-	const activeList = t.pressedKeys || [];
-	const count = activeList.length;
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.03;
-
-	for (let y = -hh + 2; y <= hh - 2; y += 3) {
-		for (let x = -hw + 2; x <= hw - 2; x += 3) {
-			const isCross = (x + y) % 6 === 0;
-			t.push();
-			t.translate(x, y);
-			t.charColor(22, 45, 35);
-			t.char(isCross ? '+' : '-');
-			t.point();
-			t.pop();
+		for (let y = -halfHeight + 3; y < halfHeight - 4; y++) {
+			const bow = Math.round(Math.sin(y * 0.55 + phase) * amplitude);
+			const nextBow = Math.round(Math.sin((y + 1) * 0.55 + phase) * amplitude);
+			let slope = nextBow > bow ? '/' : '|';
+			if (nextBow < bow) slope = '\\';
+			t.print(slope, stringX + bow, y);
 		}
 	}
-
-	const numNodes = 12;
-	const ringRad = 12;
-	const activeNodes = new Set();
-
-	for (let i = 0; i < count; i++) {
-		const key = activeList[i];
-		const code = typeof key === 'string' && key.length > 0 ? key.charCodeAt(0) : i;
-		activeNodes.add(code % numNodes);
-	}
-
-	for (let i = 0; i < numNodes; i++) {
-		const ang = (i / numNodes) * Math.PI * 2 + tm;
-		const nx = Math.round(Math.cos(ang) * ringRad);
-		const ny = Math.round(Math.sin(ang) * (ringRad * 0.6));
-		const isActive = activeNodes.has(i);
-
-		t.push();
-		t.translate(nx, ny);
-		if (isActive) {
-			t.charColor(255, 42, 95);
-			t.cellColor(90, 0, 30);
-			t.char('#');
-		} else {
-			t.charColor(40, 90, 60);
-			t.char('.');
-		}
-		t.point();
-		t.pop();
-	}
-
-	if (count > 0) {
-		t.push();
-		t.printAlign('center', 'middle');
-		t.charColor(255, 238, 0);
-		t.print('CHORD: ' + activeList.slice(0, 5).join(' + ').toUpperCase(), 0, 0);
-		t.pop();
-	}
+	// Stage floor below the strings.
+	t.charColor(96, 52, 92);
+	t.print('='.repeat(Math.max(0, cols - 3)), -halfCols + 2, halfHeight - 4);
 });
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	const activeList = t.pressedKeys || [];
-
-	drawText('TEXTMODIFIER.PRESSEDKEYS', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: MULTI-KEY CHORD POLYPHONY', x, y++, 100, 220, 255);
-	drawText('Array lists all currently held keys.', x, y++, 140, 160, 190);
-	drawText('Hold multiple keys to form chords.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('HELD KEY COUNT: ' + activeList.length, x, y++, 140, 255, 180);
-	drawText('HELD KEYS:      ' + activeList.slice(0, 4).join(', '), x, y++, 180, 200, 220);
+	drawLabel([
+		['TEXTMODIFIER.PRESSEDKEYS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LIVE HELD-KEY SET', [140, 210, 255]],
+		['pressedKeys lists the keys held now.', [140, 160, 190]],
+		['Each held key bows one string.', [140, 160, 190]],
+		[`HELD: ${t.pressedKeys.length}  PLUCKS: ${plucks}  LAST: ${lastKey.slice(0, 10)}`, [140, 255, 200]],
+		['HOLD KEYS TO BOW THE STRINGS', [255, 200, 80]],
+	]);
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+});

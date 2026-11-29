@@ -4,35 +4,36 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+// Gear rings span 3 to 8 cells, with 1.5-cell teeth.
+const TOOTH_COUNT = 8;
+const INNER_RADIUS = 3;
+const OUTER_RADIUS = 8;
+const TOOTH_HEIGHT = 1.5;
+// A tooth appears wherever the sine of the tooth angle is positive.
+function isGearCell(x, y, centerX, angle) {
+	const distance = Math.hypot(x - centerX, y);
+	const toothAngle = Math.atan2(y, x - centerX) + angle;
+	const hasTooth = Math.sin(toothAngle * TOOTH_COUNT) > 0;
+	return distance >= INNER_RADIUS && distance <= OUTER_RADIUS + (hasTooth ? TOOTH_HEIGHT : 0);
+}
 
 t.draw(() => {
 	t.background(12, 14, 18);
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const fc = t.frameCount;
-
-	const gearAngle1 = fc * 0.04;
-	const gearAngle2 = -fc * 0.04;
-
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const dist1 = Math.hypot(x - 8, y);
-			const angle1 = Math.atan2(y, x - 8) + gearAngle1;
-			const tooth1 = Math.sin(angle1 * 8) > 0 ? 1 : 0;
-			const isGear1 = dist1 <= 8 + tooth1 * 1.5 && dist1 >= 3;
-
-			const dist2 = Math.hypot(x + 8, y);
-			const angle2 = Math.atan2(y, x + 8) + gearAngle2;
-			const tooth2 = Math.sin(angle2 * 8) > 0 ? 1 : 0;
-			const isGear2 = dist2 <= 8 + tooth2 * 1.5 && dist2 >= 3;
-
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	// frameCount increases once per rendered frame, so both angles follow it.
+	const gearAngle = t.frameCount * 0.04;
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			const isGear1 = isGearCell(x, y, OUTER_RADIUS, gearAngle);
+			const isGear2 = isGearCell(x, y, -OUTER_RADIUS, -gearAngle);
 			t.push();
 			t.translate(x, y);
-
+			t.cellColor(12, 14, 18);
 			if (isGear1) {
 				t.charColor(240, 180, 70);
 				t.cellColor(40, 28, 10);
@@ -43,41 +44,46 @@ t.draw(() => {
 				t.char('=');
 			} else {
 				t.charColor(40, 50, 70);
-				t.cellColor(12, 14, 18);
 				t.char('.');
 			}
-
 			t.point();
 			t.pop();
 		}
 	}
 });
 
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.FRAMECOUNT', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: PROCEDURAL CLOCKWORK MESH', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('frameCount increments each frame.', x, y++);
-	t.print('Interlocking gears rotate live.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`FRAME COUNT: ${t.frameCount}`, x, y++);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+labelLayer.draw(() => {
+	drawLabel([
+		['TEXTMODIFIER.FRAMECOUNT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['FRAME-DRIVEN GEAR ROTATION', [140, 210, 255]],
+		['frameCount advances once per frame.', [140, 160, 190]],
+		['Each angle is frameCount * 0.04.', [140, 160, 190]],
+		[`FRAME COUNT: ${t.frameCount % 100000}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

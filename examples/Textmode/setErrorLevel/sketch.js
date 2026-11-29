@@ -1,98 +1,98 @@
 /**
  * @title Textmode.setErrorLevel
  */
-const levels = [
-	{ name: 'SILENT', value: TextmodeErrorLevel.SILENT, summary: 'no output' },
-	{ name: 'WARNING', value: TextmodeErrorLevel.WARNING, summary: 'console.warn()' },
-	{ name: 'ERROR', value: TextmodeErrorLevel.ERROR, summary: 'console.error()' },
-	{ name: 'THROW', value: TextmodeErrorLevel.THROW, summary: 'throws' },
-];
-
-let activeIndex = 1;
-textmode.setErrorLevel(levels[activeIndex].value);
-
+// Chooses how the library reports validation failures; the level is global.
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const rhoPerLevel = [14, 28, 55, 115];
-let state = { x: 1, y: 1, z: 1 };
+// Updates run every 180 frames; a wider spread makes the trail wander further.
+const LEVELS = [
+	{ name: 'SILENT', value: TextmodeErrorLevel.SILENT, spread: 14, color: [60, 180, 80] },
+	{ name: 'WARNING', value: TextmodeErrorLevel.WARNING, spread: 28, color: [125, 133, 138] },
+	{ name: 'ERROR', value: TextmodeErrorLevel.ERROR, spread: 55, color: [190, 87, 197] },
+	{ name: 'THROW', value: TextmodeErrorLevel.THROW, spread: 115, color: [255, 40, 255] },
+];
+const SUMMARIES = ['suppresses all output', 'logs warnings', 'logs errors', 'throws on failure'];
+
+let levelIndex = 1;
+textmode.setErrorLevel(LEVELS[levelIndex].value);
+
+// Lorenz attractor state; the trail keeps the recent part of its orbit.
+const position = { x: 1, y: 1, z: 1 };
 const trail = [];
 
-t.draw(() => {
-	const cycle = 180;
-	const idx = Math.floor(t.frameCount / cycle) % levels.length;
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-	if (idx !== activeIndex) {
-		activeIndex = idx;
-		textmode.setErrorLevel(levels[activeIndex].value);
-		state = { x: 1, y: 1, z: 1 };
-		trail.length = 0;
-	}
-
-	t.background(18, 20, 28);
-
-	const rho = rhoPerLevel[activeIndex];
-	const dt = 0.005;
-	const level = activeIndex / (levels.length - 1);
-
-	for (let s = 0; s < 3; s++) {
-		state.x += 10 * (state.y - state.x) * dt;
-		state.y += (state.x * (rho - state.z) - state.y) * dt;
-		state.z += (state.x * state.y - (state.z * 8) / 3) * dt;
-		trail.push({
-			x: Math.round(state.x * 0.55),
-			y: Math.round((state.z - rho * 0.6) * 0.55),
-		});
-	}
-
-	if (trail.length > 130) trail.splice(0, trail.length - 130);
-
-	for (let i = 0; i < trail.length; i++) {
-		const p = trail[i];
-		const q = i / trail.length;
-
-		t.push();
-		t.translate(p.x, p.y);
-		t.charColor(60 + level * 195, 180 - level * 140, 80 + level * 175);
-		t.char(q > 0.7 ? '@' : q > 0.4 ? '+' : '.');
-		t.point();
-		t.pop();
-	}
-});
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
+t.draw(() => {
+	const nextIndex = Math.floor(t.frameCount / 180) % LEVELS.length;
+	if (nextIndex !== levelIndex) {
+		levelIndex = nextIndex;
+		textmode.setErrorLevel(LEVELS[levelIndex].value);
+		trail.length = 0;
+	}
+
+	const level = LEVELS[levelIndex];
+	t.background(18, 20, 28);
+
+	// Three small Lorenz steps per frame trace a longer, smoother orbit.
+	for (let step = 0; step < 3; step += 1) {
+		position.x += 10 * (position.y - position.x) * 0.005;
+		position.y += (position.x * (level.spread - position.z) - position.y) * 0.005;
+		position.z += (position.x * position.y - (8 / 3) * position.z) * 0.005;
+		trail.push({ x: Math.round(position.x * 0.55), y: Math.round((position.z - level.spread * 0.6) * 0.55) });
+	}
+	if (trail.length > 130) trail.splice(0, trail.length - 130);
+
+	// The newest points use '@', the middle of the trail '+', and the tail '.'.
+	t.cellColor(18, 20, 28);
+	t.charColor(level.color[0], level.color[1], level.color[2]);
+	trail.forEach((point, index) => {
+		const age = index / trail.length;
+		let glyph = '.';
+		if (age > 0.4) glyph = '+';
+		if (age > 0.7) glyph = '@';
+		t.print(glyph, point.x, point.y);
+	});
+});
+
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const level = levels[activeIndex];
-	const meter = levels.map((_, i) => (i <= activeIndex ? '|' : '.')).join('');
-
-	drawText('TEXTMODE.SETERRORLEVEL', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: GLOBAL ERROR HANDLING', x, y++, 100, 220, 255);
-	drawText('Sets library diagnostic severity.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`ACTIVE LEVEL: ${level.name}`, x, y++, 255, 210, 90);
-	drawText(`LEVEL METER : ${meter}`, x, y++, 255, 210, 90);
-	drawText(`BEHAVIOR    : ${level.summary}`, x, y++, 140, 190, 255);
+	const level = LEVELS[levelIndex];
+	const meter = LEVELS.map((_, index) => (index <= levelIndex ? '|' : '.')).join('');
+	drawLabel([
+		['TEXTMODE.SETERRORLEVEL', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SET ERROR REPORTING LEVEL', [140, 210, 255]],
+		[`${level.name}: ${SUMMARIES[levelIndex]}.`, [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`ACTIVE LEVEL: ${level.name}`, [140, 255, 200]],
+		[`LEVEL METER: ${meter}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

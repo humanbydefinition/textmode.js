@@ -4,75 +4,90 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
+// The highlight bands repeat every quarter of one cell height.
+function bandSpacingFor(cellHeight) {
+	return Math.max(1, Math.floor(cellHeight / 4));
+}
 
 t.draw(() => {
 	t.background(6, 12, 20);
 	const cols = t.grid.cols;
 	const rows = t.grid.rows;
-	const hw = Math.floor(cols / 2);
-	const hh = Math.floor(rows / 2);
-	const tm = t.frameCount * 0.05;
-	const cH = t.grid.cellHeight;
+	const left = -Math.floor(cols / 2);
+	const right = left + cols - 1;
+	const top = -Math.floor(rows / 2);
+	const bottom = top + rows - 1;
+	const cellHeight = t.grid.cellHeight;
+	const bandSpacing = bandSpacingFor(cellHeight);
+	const time = t.frameCount * 0.05;
+	for (let y = top; y <= bottom; y++) {
+		const isBand = Math.abs(y) % bandSpacing === 0;
 
-	for (let y = -hh; y <= hh; y++) {
-		const isStride = Math.abs(y) % Math.floor(cH / 4 || 1) === 0;
-		for (let x = -hw; x <= hw; x++) {
-			const wave = Math.sin(x * 0.15 + y * (cH * 0.02) + tm);
-			const norm = (wave + 1) * 0.5;
+		for (let x = left; x <= right; x++) {
+			const wave = Math.sin(x * 0.15 + y * (cellHeight * 0.02) + time);
+			const level = (wave + 1) / 2;
 
-			const charKey = isStride ? '=' : norm > 0.6 ? '#' : norm > 0.3 ? '+' : '.';
+			if (isBand) {
+				t.charColor(255, 220, 100);
+				t.cellColor(24, 16, 8);
+				t.print('=', x, y);
+			} else {
+				let glyph = '.';
+				if (level > 0.6) glyph = '#';
+				else if (level > 0.3) glyph = '+';
 
-			t.push();
-			t.translate(x, y);
-			t.charColor(
-				isStride ? 255 : Math.floor(40 + norm * 180),
-				isStride ? 220 : Math.floor(140 + norm * 110),
-				isStride ? 100 : Math.floor(240 - norm * 80)
-			);
-			t.cellColor(
-				isStride ? 24 : Math.floor(6 + norm * 12),
-				isStride ? 16 : Math.floor(10 + norm * 14),
-				isStride ? 8 : Math.floor(20 + norm * 18)
-			);
-			t.char(charKey);
-			t.point();
-			t.pop();
+				const red = Math.floor(40 + level * 180);
+				const green = Math.floor(140 + level * 110);
+				const blue = Math.floor(240 - level * 80);
+				t.charColor(red, green, blue);
+				t.cellColor(Math.floor(6 + level * 12), Math.floor(10 + level * 14), Math.floor(20 + level * 18));
+				t.print(glyph, x, y);
+			}
 		}
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const aspect = (t.grid.cellWidth / (t.grid.cellHeight || 1)).toFixed(2);
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODEGRID.CELLHEIGHT', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: VERTICAL ASPECT STRIDE SCANNER', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Height of each cell in screen pixels.', x, y++);
-	t.print('Dictates vertical step stride.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`CELL HEIGHT: ${t.grid.cellHeight} PX`, x, y++);
-	t.print(`CELL ASPECT: ${aspect}`, x, y++);
-	t.pop();
+	const grid = t.layers.base.grid;
+	drawLabel([
+		['TEXTMODEGRID.CELLHEIGHT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: CELL HEIGHT SETS BAND SPACING', [140, 210, 255]],
+		['Height of one cell in screen pixels.', [140, 160, 190]],
+		['Bands repeat every cellHeight / 4 rows.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`CELL HEIGHT: ${grid.cellHeight.toFixed(1)} PX`, [140, 255, 200]],
+		[`BAND SPACING: ${bandSpacingFor(grid.cellHeight)} ROWS`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

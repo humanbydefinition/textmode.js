@@ -1,102 +1,91 @@
 /**
  * @title TextmodeShader.dispose
- * @author codex
- * @description Releases WebGL shader GPU program resources and seamlessly restores standard pipeline rendering.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-
-const labelLayer = t.layers.add({ fontSize: 16 });
-const RAMP = ' ./\\|X#',
-	CYCLE_FRAMES = 180;
-let customShader = null,
-	isDisposed = false,
-	cycleCount = -1,
-	timer = 0;
-
-const FRAG = `#version 300 es
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const glyphs = '.:/X#';
+// The shader writes every cell's glyph and colors, so one rect covers the grid.
+const ringShaderSource = `#version 300 es
 precision highp float;
-in vec2 v_uv; uniform float u_time; uniform vec2 u_center;
-layout(location = 0) out vec4 o_character; layout(location = 1) out vec4 o_primaryColor; layout(location = 2) out vec4 o_secondaryColor;
+in vec2 v_uv;
+uniform float u_time;
+layout(location = 0) out vec4 o_character;
+layout(location = 1) out vec4 o_primaryColor;
+layout(location = 2) out vec4 o_secondaryColor;
 void main() {
-	vec2 p = v_uv - u_center;
-	float v = clamp((sin(length(p) * 22.0 - u_time * 4.0) + sin(atan(p.y, p.x) * 6.0 + u_time * 2.0) + 1.2) * 0.35, 0.0, 1.0);
-	o_character = vec4(v > 0.75 ? (35.0 / 255.0) : v > 0.5 ? (88.0 / 255.0) : v > 0.3 ? (47.0 / 255.0) : 0.0, 0.0, 0.0, 1.0);
-	o_primaryColor = vec4(v > 0.72 ? vec3(1.0, 0.96, 0.84) : mix(vec3(1.0, 0.33, 0.27), vec3(1.0, 0.76, 0.22), v), 1.0);
-	o_secondaryColor = vec4(0.063, 0.024, 0.039, 1.0);
+	vec2 offset = v_uv - 0.5;
+	float rings = sin(length(offset) * 20.0 - u_time * 4.0);
+	float sweep = sin(atan(offset.y, offset.x) * 6.0 + u_time * 2.0);
+	float value = clamp((rings + sweep) * 0.35 + 0.42, 0.0, 1.0);
+	float glyph = 47.0 / 255.0;
+	if (value > 0.3) glyph = 88.0 / 255.0;
+	if (value > 0.6) glyph = 35.0 / 255.0;
+	o_character = vec4(glyph, 0.0, 0.0, 1.0);
+	o_primaryColor = vec4(mix(vec3(1.0, 0.35, 0.2), vec3(1.0, 0.95, 0.8), value), 1.0);
+	o_secondaryColor = vec4(0.06, 0.02, 0.04, 1.0);
 }`;
-
+let ringShader = null;
 async function toggleShader() {
-	if (customShader && !isDisposed) {
-		customShader.dispose();
-		isDisposed = true;
-	} else {
-		customShader = await t.createMaterialShader(FRAG);
-		isDisposed = false;
+	if (!ringShader) {
+		ringShader = await t.createMaterialShader(ringShaderSource);
+		return;
 	}
-	cycleCount++;
+	// Free the GPU program. A disposed shader cannot draw again.
+	ringShader.dispose();
+	ringShader = null;
 }
 t.setup(toggleShader);
-t.mouseClicked(() => {
-	timer = 0;
-	toggleShader();
-});
+t.mouseClicked(toggleShader);
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
 t.draw(() => {
 	t.background(16, 6, 10);
-	if (++timer >= CYCLE_FRAMES) {
-		timer = 0;
-		toggleShader();
-	}
-	const time = t.frameCount * 0.035;
-	const cx = Number.isFinite(t.mouse.x) ? t.mouse.x / t.grid.cols + 0.5 : 0.5 + Math.sin(time * 0.7) * 0.2;
-	const cy = Number.isFinite(t.mouse.y) ? t.mouse.y / t.grid.rows + 0.5 : 0.5 + Math.cos(time * 0.5) * 0.2;
-
-	if (!isDisposed && customShader) {
-		t.shader(customShader);
-		t.setUniforms({ u_time: time, u_center: [cx, cy] });
+	if (ringShader) {
+		t.shader(ringShader);
+		t.setUniform('u_time', t.frameCount * 0.035);
 		t.rect(t.grid.cols, t.grid.rows);
 		t.resetShader();
 	} else {
-		const hx = Math.floor(t.grid.cols / 2),
-			hy = Math.floor(t.grid.rows / 2);
-		const ox = (cx - 0.5) * t.grid.cols,
-			oy = (cy - 0.5) * t.grid.rows;
-		for (let y = -hy; y <= hy; y += 2) {
-			for (let x = -hx; x <= hx; x += 2) {
-				const v = Math.max(
-					0,
-					Math.min(
-						1,
-						(Math.sin(Math.hypot(x - ox, y - oy) * 0.35 - time * 4) +
-							Math.sin(Math.atan2(y - oy, x - ox) * 6 + time * 2) +
-							1.2) *
-							0.35
-					)
-				);
-				if (v > 0.25) {
-					t.charColor(...(v > 0.72 ? [255, 245, 215] : v > 0.5 ? [255, 195, 55] : [255, 85, 70]));
-					t.print(RAMP[Math.min(RAMP.length - 1, Math.floor(v * RAMP.length))], x, y);
-				}
-			}
+		// Fallback: normal drawing calls stack glyph ellipses into coarse rings.
+		const step = Math.min(t.grid.cols / 2, t.grid.rows) / 10 + Math.sin(t.frameCount * 0.1) * 0.15;
+		for (let ring = 9; ring > 0; ring--) {
+			t.char(glyphs[(9 - ring) % glyphs.length]);
+			t.charColor(255, 80 + ring * 18, 60);
+			t.ellipse(ring * step * 2, ring * step);
 		}
 	}
 });
-
 labelLayer.draw(() => {
-	t.clear();
-	const pct = Math.floor((timer / CYCLE_FRAMES) * 10);
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(16, 6, 10, 220);
-	const panel = `[fg=#fff5d7]TEXTMODESHADER.DISPOSE[/fg]
-[fg=#ff5546]--------------------------------[/fg]
-[fg=#ffc337]${isDisposed ? 'PIPELINE : CPU FALLBACK' : 'PIPELINE : GPU SHADER'}[/fg]
-[fg=#fff5d7]${isDisposed ? 'PROGRAM  : FREED (DISPOSED)' : 'PROGRAM  : ACTIVE (WEBGL)'}[/fg]
-[fg=#ff5546]CYCLES   : ${cycleCount} (CLICK TO TOGGLE)[/fg]
-[fg=#ffc337]CYCLE    : [${'#'.repeat(pct)}${'.'.repeat(10 - pct)}] ${pct * 10}%[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	drawLabel([
+		['TEXTMODESHADER.DISPOSE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: FREE THE GPU PROGRAM', [140, 210, 255]],
+		['dispose() releases the compiled shader.', [140, 160, 190]],
+		[`${ringShader ? 'SHADER' : 'FALLBACK'} - CLICK TO TOGGLE`, [255, 200, 80]],
+	]);
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(window.innerWidth < 700 ? 8 : 16);
+	for (const layer of t.layers.all) layer.fontSize(window.innerWidth < 700 ? 8 : 16);
+});

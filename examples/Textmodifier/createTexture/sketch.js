@@ -1,98 +1,98 @@
 /**
  * @title Textmodifier.createTexture
- * @author codex
- * @description Generates a dynamic WebGL texture from a 2D canvas simulating organic cellular wave patterns.
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+const RAMPS = [' .:-=+*#%@', ' .oO#@'];
+const RAMP_NAMES = ['CLASSIC', 'BLOCKY'];
+let rampIndex = 0;
+let ctx2d = null;
+let clockTex = null;
+
+function toggleRamp() {
+	rampIndex = (rampIndex + 1) % RAMPS.length;
+	if (clockTex) clockTex.characters(RAMPS[rampIndex]);
+}
+t.setup(() => {
+	const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 96 });
+	ctx2d = canvas.getContext('2d');
+	clockTex = t.createTexture(canvas).characters(RAMPS[rampIndex]).charColorMode('sampled');
+	clockTex.cellColorMode('fixed').cellColor(10, 16, 24);
+});
+t.mouseClicked(toggleRamp);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleRamp();
 });
 
-const cw = 48,
-	ch = 28;
-const canvas = Object.assign(document.createElement('canvas'), { width: cw, height: ch });
-const ctx = canvas.getContext('2d');
-const texture = t.createTexture(canvas);
-texture.characters(' .:-=+*#%@');
-const labelLayer = t.layers.add({ fontSize: 16 });
+function strokeLine(x1, y1, x2, y2, width, color) {
+	ctx2d.strokeStyle = color;
+	ctx2d.lineWidth = width;
+	ctx2d.beginPath();
+	ctx2d.moveTo(x1, y1);
+	ctx2d.lineTo(x2, y2);
+	ctx2d.stroke();
+}
 
-let px = cw / 2,
-	py = ch / 2,
-	hasM = false;
-
-t.mouseClicked(() => {
-	px = Math.round(((t.mouse.x + t.grid.cols / 2) / t.grid.cols) * cw);
-	py = Math.round(((t.mouse.y + t.grid.rows / 2) / t.grid.rows) * ch);
-});
-
+function paintClockCanvas() {
+	const sec = t.secs * ((Math.PI * 2) / 12) - Math.PI / 2;
+	const min = t.secs * ((Math.PI * 2) / 72) - Math.PI / 2;
+	const swing = Math.sin(t.secs * 2.4) * 0.65;
+	const bobX = 64 + Math.sin(swing) * 24;
+	const bobY = 62 + Math.cos(swing) * 24;
+	ctx2d.fillStyle = '#0a1018';
+	ctx2d.fillRect(0, 0, 128, 96);
+	ctx2d.fillStyle = '#182436';
+	ctx2d.strokeStyle = '#f5ecd7';
+	ctx2d.lineWidth = 4;
+	ctx2d.beginPath();
+	ctx2d.arc(64, 34, 28, 0, Math.PI * 2);
+	ctx2d.fill();
+	ctx2d.stroke();
+	strokeLine(64, 34, 64 + Math.cos(min) * 16, 34 + Math.sin(min) * 16, 5, '#f5ecd7');
+	strokeLine(64, 34, 64 + Math.cos(sec) * 22, 34 + Math.sin(sec) * 22, 4, '#ef4444');
+	strokeLine(64, 62, bobX, bobY, 3, '#94a3b8');
+	ctx2d.fillStyle = '#5eead4';
+	ctx2d.beginPath();
+	ctx2d.arc(bobX, bobY, 8, 0, Math.PI * 2);
+	ctx2d.fill();
+}
 t.draw(() => {
-	t.background(10, 16, 12);
-	const time = t.frameCount * 0.05;
-	hasM = Number.isFinite(t.mouse.x) && (t.mouse.x !== 0 || t.mouse.y !== 0);
-
-	const targetX = hasM ? ((t.mouse.x + t.grid.cols / 2) / t.grid.cols) * cw : cw / 2 + Math.cos(time) * (cw * 0.35);
-	const targetY = hasM
-		? ((t.mouse.y + t.grid.rows / 2) / t.grid.rows) * ch
-		: ch / 2 + Math.sin(time * 1.3) * (ch * 0.35);
-	px += (targetX - px) * 0.15;
-	py += (targetY - py) * 0.15;
-
-	// Render cellular reaction-diffusion ripples into 2D source canvas
-	const img = ctx.createImageData(cw, ch);
-	const d = img.data;
-	for (let y = 0; y < ch; y++) {
-		for (let x = 0; x < cw; x++) {
-			const d1 = Math.hypot(x - px, y - py);
-			const d2 = Math.hypot(x - (cw - px), y - (ch - py));
-			const v = Math.sin(d1 * 0.6 - time * 2) * 0.5 + Math.cos(d2 * 0.5 + time) * 0.5;
-			const p = (y * cw + x) * 4;
-			if (v > 0.1) {
-				const blend = Math.min(1, Math.max(0, (v - 0.1) * 1.25));
-				d[p] = Math.round(155 * (1 - blend) + 235 * blend);
-				d[p + 1] = Math.round(225 * (1 - blend) + 190 * blend);
-				d[p + 2] = Math.round(95 * (1 - blend) + 75 * blend);
-				d[p + 3] = 255;
-			} else {
-				d[p] = 10;
-				d[p + 1] = 16;
-				d[p + 2] = 12;
-				d[p + 3] = 255;
-			}
-		}
-	}
-	ctx.putImageData(img, 0, 0);
-
-	// Display texture scaled and offset below HUD
-	t.push();
-	t.translate(0, 3);
-	t.image(texture, Math.min(t.grid.cols - 2, cw), Math.min(t.grid.rows - 6, ch));
-	t.pop();
+	t.background(10, 16, 24);
+	if (!clockTex) return;
+	paintClockCanvas();
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const areaH = Math.max(10, Math.floor(t.grid.rows / 2) - safeTop - 1);
+	const drawH = Math.max(8, Math.min(areaH, Math.floor((t.grid.cols - 4) * 0.75)));
+	t.translate(0, safeTop + Math.floor(areaH / 2));
+	t.image(clockTex, Math.round(drawH * (128 / 96)), drawH);
+	t.resetMatrix();
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODIFIER.CREATETEXTURE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LIVE 2D CANVAS CLOCK', [140, 210, 255]],
+		['createTexture(canvas) streams 2D art', [140, 160, 190]],
+		['RAMP: ' + RAMP_NAMES[rampIndex] + ' (' + RAMPS[rampIndex].trim() + ')', [140, 255, 200]],
+		['CLICK OR SPACE: TOGGLE GLYPH RAMP', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2,
-		top = -Math.floor(t.grid.rows / 2) + 2;
-	let y = top;
-	t.push();
-	t.printAlign('left', 'top');
-	t.cellColor(10, 16, 12, 255);
-	t.charColor(155, 225, 95);
-	t.print('TEXTMODIFIER.CREATETEXTURE // A5', left, y++);
-	t.charColor(235, 190, 75);
-	t.print('------------------------------------', left, y++);
-	t.charColor(245, 255, 220);
-	t.print(`SOURCE: ${cw}x${ch} Canvas2D cellular wave`, left, y++);
-	t.charColor(155, 225, 95);
-	t.print(`PROBE : [${Math.round(px)}, ${Math.round(py)}] (${hasM ? 'MOUSE' : 'AUTO'})`, left, y++);
-	t.charColor(235, 190, 75);
-	t.print('RAMP  : R1 Density | PALETTE: P8 Moss', left, y++);
-	t.charColor(245, 255, 220);
-	t.print('DRAG/MOVE: EMIT | IDLE: DRIFT', left, y++);
-	t.pop();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let i = 0; i < rows.length; i++) {
+		t.charColor(...rows[i][1]);
+		t.print(rows[i][0], left + 3, top + 3 + i, { markup: false });
+	}
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = cellSize();
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

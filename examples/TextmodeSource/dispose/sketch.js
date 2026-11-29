@@ -1,94 +1,100 @@
 /**
  * @title TextmodeSource.dispose
- * @author codex
- * @description Frees backing WebGL GPU texture memory with interactive release and seamless lifecycle fallback.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const labelLayer = t.layers.add({ fontSize: 16 });
 const RAMP = ' .+*^v<>#';
-let source = null,
-	disposed = false,
-	glitch = 0;
-
-const imgUrl = (() => {
-	const c = document.createElement('canvas');
-	c.width = 64;
-	c.height = 48;
-	const g = c.getContext('2d'),
-		r = g.createRadialGradient(32, 24, 2, 32, 24, 30);
-	r.addColorStop(0, '#fff5d7');
-	r.addColorStop(0.4, '#ffc337');
-	r.addColorStop(0.7, '#ff5546');
-	r.addColorStop(1, '#10060a');
-	g.fillStyle = r;
-	g.fillRect(0, 0, 64, 48);
-	return c.toDataURL();
-})();
+// An inline SVG glow loads without a network request; loadImage() takes the data URL.
+const sunUrl = `data:image/svg+xml,${encodeURIComponent(
+	`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><radialGradient id="glow">
+		<stop offset="0" stop-color="#fff5d7"/><stop offset=".4" stop-color="#ffc337"/>
+		<stop offset=".7" stop-color="#ff5546"/><stop offset="1" stop-color="#10060a"/>
+	</radialGradient><rect width="64" height="48" fill="url(#glow)"/></svg>`
+)}`;
+let source = null;
 
 async function loadSource() {
-	const s = await t.loadImage(imgUrl);
-	return s.characters(RAMP).charColorMode('sampled').cellColorMode('fixed').cellColor(16, 6, 10);
+	const image = await t.loadImage(sunUrl);
+	return image.characters(RAMP).charColorMode('sampled').cellColorMode('fixed').cellColor(16, 6, 10);
 }
 
-t.mouseClicked(async () => {
-	disposed = !disposed;
-	if (disposed && source) source.dispose();
-	else source = await loadSource();
-	glitch = 8;
+t.setup(async () => {
+	source = await loadSource();
 });
 
-t.setup(async () => (source = await loadSource()));
-
+t.mouseClicked(async () => {
+	if (source) {
+		source.dispose(); // Frees the GPU texture; the handle becomes stale.
+		source = null;
+		return;
+	}
+	source = await loadSource(); // A new load allocates a fresh texture.
+});
 t.draw(() => {
 	t.background(16, 6, 10);
-	const phase = t.frameCount * 0.04 + (Number.isFinite(t.mouse.x) ? t.mouse.x * 0.04 : 0);
-	const cols = Math.floor(t.grid.cols * 0.55),
-		rows = Math.floor(t.grid.rows * 0.55);
-	const x0 = -Math.floor(cols / 2),
-		y0 = -Math.floor(rows / 2);
-	if (source && !disposed) {
+	const width = Math.floor(t.grid.cols * 0.55);
+	const height = Math.floor(t.grid.rows * 0.55);
+	const left = -Math.floor(width / 2);
+	const top = -Math.floor(height / 2);
+	if (source) {
 		t.push();
-		t.rotateZ(Math.sin(phase * 0.8) * 0.06);
-		t.image(source, cols, rows);
+		t.rotateZ(Math.sin(t.frameCount * 0.032) * 0.06); // Gentle sway around the grid center.
+		t.image(source, width, height);
 		t.pop();
-	} else {
-		for (let ry = 0; ry < rows; ry++) {
-			let line = '',
-				ny = (ry / rows - 0.5) * 2;
-			for (let rx = 0; rx < cols; rx++) {
-				const nx = (rx / cols - 0.5) * 2,
-					d = Math.hypot(nx, ny * 1.3);
-				const wave = Math.sin(d * 8 - phase * 3 + Math.sin(nx * 4 + phase));
-				const j = Math.sin(ry * 14.3 + phase * 8) > 0.85 ? 0.35 : 0;
-				line += RAMP[Math.floor(Math.max(0, Math.min(1, (wave + j + 1) * 0.5)) * 7)];
-			}
-			t.cellColor(16, 6, 10);
-			t.charColor(255, ry % 4 === 0 ? 245 : ry % 2 ? 195 : 85, ry % 4 === 0 ? 215 : ry % 2 ? 55 : 70);
-			t.print(line, x0, y0 + ry);
-		}
+		return;
 	}
-	if (glitch > 0 && glitch--) {
-		t.charColor(255, 245, 215);
-		t.cellColor(255, 85, 70, 200);
-		t.print('^'.repeat(cols), x0, y0 + Math.floor(Math.random() * rows));
+	// A polar wave fills the space the disposed texture used to occupy.
+	const time = t.frameCount * 0.04;
+	for (let row = 0; row < height; row += 1) {
+		const ny = (row / height - 0.5) * 2;
+		let line = '';
+		for (let column = 0; column < width; column += 1) {
+			const nx = (column / width - 0.5) * 2;
+			const distance = Math.hypot(nx, ny * 1.3);
+			const tone = Math.sin(distance * 8 - time * 3 + Math.sin(nx * 4 + time));
+			line += RAMP[Math.floor(((tone + 1) / 2) * (RAMP.length - 1))];
+		}
+		// White every fourth row, then amber and red stripes.
+		const warm = row % 4 === 0 ? [255, 245, 215] : row % 2 === 0 ? [255, 195, 55] : [255, 85, 70];
+		t.charColor(warm[0], warm[1], warm[2]);
+		t.print(line, left, top + row);
 	}
 });
 
 labelLayer.draw(() => {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const textureState = source ? 'SOURCE: ACTIVE | TEXTURE: ON GPU' : 'SOURCE: DISPOSED | TEXTURE: FREED';
+	const rows = [
+		['TEXTMODESOURCE.DISPOSE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: GPU RESOURCE CLEANUP', [140, 210, 255]],
+		['dispose() frees the GPU texture.', [140, 160, 190]],
+		[textureState, [140, 255, 200]],
+		['CLICK TO DISPOSE / RELOAD', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(16, 6, 10, 220);
-	const panel = `[fg=#ffc337]TEXTMODESOURCE.DISPOSE[/fg]
-[fg=#ff5546]------------------------------[/fg]
-[fg=#fff5d7]RESOURCE : ${disposed ? 'DISPOSED (0 KB)' : 'ACTIVE (16 KB)'}[/fg]
-[fg=#fff5d7]PIPELINE : ${disposed ? 'FALLBACK GLITCH' : 'HARDWARE TEXTURE'}[/fg]
-[fg=#ffc337]CLICK TO TOGGLE DISPOSE/ALLOC[/fg]`;
-	t.print(panel, left, top);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
+});

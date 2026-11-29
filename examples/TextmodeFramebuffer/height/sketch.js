@@ -1,71 +1,87 @@
 /**
  * @title TextmodeFramebuffer.height
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const HEIGHTS = [6, 10, 14, 18];
+const FB_W = 14;
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+let heightIndex = 1;
+let autoStep = true;
+let lastStepFrame = 0;
+const safeHeight = (target) => Math.min(target, Math.max(6, (t.grid ? t.grid.rows : 30) - 14));
+const frameBuffer = t.createFramebuffer({ width: FB_W, height: HEIGHTS[heightIndex] });
 
-const labelLayer = t.layers.add();
-let fb;
-
-function drawText(text, x, y, r = 200, g = 220, b = 255) {
-	t.push();
-	t.translate(x, y);
-	t.charColor(r, g, b);
-	for (let i = 0; i < text.length; i++) {
-		t.char(text[i]);
-		t.point();
-		t.translate(1, 0);
-	}
-	t.pop();
+function stepHeight(delta, fromUser) {
+	if (fromUser) autoStep = false;
+	heightIndex = (heightIndex + delta + HEIGHTS.length) % HEIGHTS.length;
+	lastStepFrame = t.frameCount;
 }
-
-t.setup(() => {
-	fb = t.createFramebuffer({ width: 14, height: 12 });
+t.mouseClicked(() => stepHeight(1, true));
+t.keyPressed((e) => {
+	if (e.key === 'ArrowUp' || e.key === ' ') stepHeight(1, true);
+	else if (e.key === 'ArrowDown') stepHeight(-1, true);
 });
-
 t.draw(() => {
-	t.background(8, 10, 18);
-
-	// Draw vertical ruler ticks inside the framebuffer showing height in cells
-	fb.begin();
-	t.clear();
-	t.background(24, 12, 18);
-	t.charColor(255, 100, 150);
-	t.char('-');
-	t.rect(fb.width, fb.height);
-	for (let row = 0; row < fb.height; row++) {
-		const cx = -Math.floor(fb.width / 2);
-		const cy = -Math.floor(fb.height / 2) + row;
-		drawText(`${row}`, cx + 1, cy, 255, 220, 140);
+	if (autoStep && t.frameCount - lastStepFrame >= 120) stepHeight(1, false);
+	const targetH = safeHeight(HEIGHTS[heightIndex]);
+	if (frameBuffer.height !== targetH) frameBuffer.resize(FB_W, targetH);
+	const fbHeight = frameBuffer.height;
+	const cabRow = Math.round((Math.sin(t.frameCount * 0.06) + 1) * 0.5 * (fbHeight - 1));
+	frameBuffer.begin();
+	t.background(16, 22, 42);
+	const fbTop = -Math.floor(fbHeight / 2);
+	for (let row = 0; row < fbHeight; row++) {
+		const isCab = row === cabRow;
+		t.charColor(isCab ? 255 : 110, isCab ? 205 : 155, isCab ? 95 : 210);
+		t.cellColor(isCab ? 58 : 18, isCab ? 42 : 26, isCab ? 18 : 48);
+		t.print(isCab ? '| [==LIFT==] |' : '|     ::     |', -7, fbTop + row);
 	}
-	fb.end();
-
-	t.push();
-	t.translate(0, 3);
-	t.image(fb);
-	t.pop();
+	frameBuffer.end();
+	t.background(10, 14, 26);
+	const shaftTop = -Math.floor(t.grid.rows / 2) + 11;
+	t.charColor(255, 205, 95);
+	t.cellColor(10, 14, 26);
+	t.print('+=== SHAFT ==+', -7, shaftTop - 1);
+	t.translate(0, shaftTop + fbHeight / 2);
+	t.image(frameBuffer, FB_W, fbHeight);
+	t.resetMatrix();
+	for (let row = 0; row < fbHeight; row++) {
+		const floorNum = String(fbHeight - row).padStart(2, '0');
+		const active = row === cabRow;
+		t.charColor(active ? 255 : 110, active ? 215 : 245, active ? 110 : 195);
+		t.print(`F${floorNum} *`, -13, shaftTop + row);
+		t.print(`* F${floorNum}`, 8, shaftTop + row);
+	}
+	t.charColor(255, 205, 95);
+	t.print(`HEIGHT: ${fbHeight} ROWS`, -7, shaftTop + fbHeight + 1);
 });
-
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.HEIGHT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: OFFSCREEN ROW COUNT', [140, 210, 255]],
+		['height sets vertical cell count.', [140, 160, 190]],
+		[`FB.HEIGHT: ${frameBuffer.height} ROWS (WIDTH ${frameBuffer.width})`, [140, 255, 200]],
+		['CLICK/SPACE/UP-DOWN: STEP HEIGHT', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('HEIGHT', x, y++, 100, 255, 140);
-	drawText('--------------------------------', x, y++, 80, 100, 150);
-	drawText('Framebuffer height in cells (rows).', x, y++, 100, 220, 255);
-	drawText('--------------------------------', x, y++, 80, 100, 150);
-
-	const val = fb ? fb.height : 0;
-	drawText(`Framebuffer Height: ${val} cells`, x, y++, 120, 255, 180);
-	drawText(`Canvas   : ${t.height} px`, x, y++, 160, 160, 160);
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let i = 0; i < rows.length; i++) {
+		t.charColor(...rows[i][1]);
+		t.print(rows[i][0], left + 3, top + 3 + i, { markup: false });
+	}
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = cellSize();
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+	frameBuffer.resize(FB_W, safeHeight(HEIGHTS[heightIndex]));
 });

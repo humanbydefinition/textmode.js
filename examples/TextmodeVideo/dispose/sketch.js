@@ -1,69 +1,99 @@
 /**
  * @title TextmodeVideo.dispose
- * @author Assistant
  */
 const VIDEO_URL = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-const labelLayer = t.layers.add();
-let video = null;
-let disposed = false;
-
-t.setup(async () => {
-	video = await t.loadVideo(VIDEO_URL);
-	video.characters(' .:-=+*#%@');
-	video.volume(0);
-	await video.play();
-});
-
-t.draw(() => {
-	t.background(5, 7, 18);
-	if (video && !disposed) {
-		t.image(video, t.grid.cols - 8, t.grid.rows - 10);
-	}
-});
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 	t.pop();
 }
 
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODEVIDEO.DISPOSE', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: CLEANUP AND DISPOSAL', x, y++, 100, 220, 255);
-	drawText('Releases video resources.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-
-	if (disposed) {
-		drawText('STATUS: DISPOSED', x, y++, 255, 120, 120);
-	} else if (video) {
-		drawText('STATUS: ACTIVE', x, y++, 120, 255, 120);
-		drawText('CLICK ANYWHERE TO DISPOSE VIDEO', x, y++, 255, 210, 90);
-	} else {
-		drawText('LOADING VIDEO...', x, y++, 255, 180, 120);
+let video = null;
+async function loadSource() {
+	video = await t.loadVideo(VIDEO_URL).catch(() => null);
+	if (!video) return;
+	video.characters(' .:-=+*#%@').loop(true);
+	await video.play().catch(() => {});
+}
+t.setup(loadSource);
+t.mouseClicked(async () => {
+	if (video) {
+		video.dispose();
+		video = null;
+		return;
 	}
+	await loadSource();
 });
 
-t.mouseClicked(() => {
-	if (!video || disposed) return;
-	video.dispose();
-	disposed = true;
+t.draw(() => {
+	t.background(14, 9, 6);
+	const stageWidth = Math.min(t.grid.rows > 45 ? 46 : 34, t.grid.cols - 4);
+	const stageHeight = Math.floor((stageWidth * 9) / 16);
+	const centerY = t.grid.rows > 45 ? 2 : 5;
+	const halfWidth = Math.floor(stageWidth / 2);
+	const halfHeight = Math.floor(stageHeight / 2);
+
+	t.printAlign('center', 'middle');
+	t.push();
+	t.translate(0, centerY);
+	t.cellColor(40, 26, 12);
+	t.rect(stageWidth + 2, stageHeight + 2);
+	if (video) {
+		t.image(video, stageWidth, stageHeight);
+	} else {
+		// The empty stage keeps its frame and shows a hatch where the texture was.
+		t.printAlign('left', 'top');
+		t.cellColor(0, 0, 0);
+		t.charColor(120, 52, 38);
+		const hatchRow = 'x '.repeat(halfWidth);
+		for (let row = 0; row < stageHeight; row += 2) t.print(hatchRow, -halfWidth, -halfHeight + row);
+		t.printAlign('center', 'middle');
+		t.cellColor(40, 26, 12);
+		t.rect(18, 3);
+		t.charColor(255, 190, 120);
+		t.print('RELEASED', 0, 0);
+	}
+
+	t.printAlign('left', 'top');
+	t.charColor(video ? 120 : 255, video ? 220 : 110, video ? 150 : 70);
+	t.print(`EVIDENCE 01 | TEX ${video ? 'HELD' : 'RELEASED'}`, -halfWidth, halfHeight + 1);
+	t.pop();
+});
+
+labelLayer.draw(() => {
+	drawLabel([
+		['TEXTMODEVIDEO.DISPOSE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: RELEASE THE SOURCE', [140, 210, 255]],
+		['dispose() frees texture and element.', [140, 160, 190]],
+		['Click loads the video again.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`STATE: ${video ? 'SOURCE HELD' : 'NO SOURCE HELD'}`, [140, 255, 200]],
+		['CLICK: DISPOSE | CLICK: REBUILD', [255, 200, 80]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

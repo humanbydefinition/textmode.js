@@ -4,61 +4,92 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let input = 0;
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+let sampleX = 0;
 let squared = 0;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
-	t.background(5, 8, 18);
-	input = t.sin(t.frameCount * 0.035) * 8 + t.cos(t.frameCount * 0.02) * 2;
-	squared = t.sq(input);
-
-	for (let x = -12; x <= 12; x++) {
-		const y = t.round(t.sq(x / 4) - 8);
-		const hot = t.norm(t.abs(x), 0, 12);
-		t.push();
-		t.translate(x * 2, y);
-		t.char(hot > 0.7 ? '#' : '+');
-		t.charColor(80 + hot * 160, 150, 255 - hot * 90);
-		t.point();
-		t.pop();
+	t.background(4, 9, 16);
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const top = -halfHeight + 14;
+	const vertexY = halfHeight - 2;
+	const curveWidth = Math.max(6, Math.min(halfWidth - 4, 18));
+	const curveDepth = Math.max(4, Math.round(curveWidth * 0.4));
+	const focusY = vertexY - Math.round((curveWidth * curveWidth) / (4 * curveDepth));
+	// sq() squares the normalized x to make the parabola.
+	const curveY = (x) => vertexY - Math.round(t.sq(x / curveWidth) * curveDepth);
+	t.beginShape(t.LINE_STRIP);
+	t.char('=');
+	t.charColor(80, 210, 220);
+	for (let x = -curveWidth; x <= curveWidth; x++) t.vertex(x, curveY(x));
+	t.endShape();
+	// Parallel vertical rays reflect through the focus.
+	for (let i = 0; i <= 6; i++) {
+		const rayX = Math.round((i / 3 - 1) * curveWidth);
+		const hitY = curveY(rayX);
+		t.char('.');
+		t.charColor(32, 52, 84);
+		t.line(rayX, top, rayX, hitY);
+		t.charColor(180, 130, 60);
+		t.line(rayX, hitY, 0, focusY);
+		// A pulse travels down, then reflects into the focus.
+		const progress = (t.frameCount * 0.012 + i * 0.13) % 1;
+		const pulseX = progress < 0.5 ? rayX : rayX * (1 - (progress - 0.5) * 2);
+		const pulseY =
+			progress < 0.5 ? top + (hitY - top) * progress * 2 : hitY + (focusY - hitY) * (progress - 0.5) * 2;
+		t.charColor(255, 225, 150);
+		t.print('+', pulseX, pulseY);
 	}
-
-	t.char('@');
-	t.charColor(255, 220, 100);
-	t.push();
-	t.translate(t.round(input * 2), t.round(squared / 8 - 8));
-	t.point();
-	t.pop();
+	// The focus where every reflected ray crosses.
+	t.charColor(255, 245, 200);
+	t.print('O', 0, focusY);
+	// The marker squares one normalized x and lands on the curve.
+	sampleX = Math.sin(t.frameCount * 0.05) * 0.94;
+	squared = t.sq(sampleX);
+	const markerX = Math.round(sampleX * curveWidth);
+	const markerY = curveY(markerX);
+	t.char(':');
+	t.charColor(40, 90, 100);
+	t.line(markerX, markerY, markerX, vertexY);
+	t.charColor(150, 255, 190);
+	t.print('@', markerX, markerY);
 });
-
 labelLayer.draw(() => {
-	t.clear();
-	const left = -t.floor(t.grid.cols / 2);
-	const top = -t.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.SQ', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: PARABOLIC GROWTH', x, y++, 100, 220, 255);
-	drawText('sq(x) multiplies x by itself.', x, y++, 140, 160, 190);
-	drawText('Negative and positive both rise.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`X: ${input.toFixed(2)}`, x, y++, 220, 230, 255);
-	drawText(`SQ: ${squared.toFixed(2)}`, x, y++, 220, 230, 255);
+	drawLabel([
+		['TEXTMODIFIER.SQ', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: PARABOLIC CURVE', [140, 210, 255]],
+		['sq(x) multiplies x by itself.', [140, 160, 190]],
+		['Rays above reflect into the focus.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`X ${sampleX.toFixed(2)}   SQ ${squared.toFixed(2)}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

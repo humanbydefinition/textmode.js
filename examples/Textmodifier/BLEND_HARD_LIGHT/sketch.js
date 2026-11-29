@@ -4,74 +4,94 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const blendLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16, blendMode: t.BLEND_HARD_LIGHT });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const state = { useBlend: true };
+
+function toggleBlend() {
+	state.useBlend = !state.useBlend;
+	blendLayer.blendMode(state.useBlend ? t.BLEND_HARD_LIGHT : t.BLEND_NORMAL);
+}
+t.mouseClicked(toggleBlend);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleBlend();
 });
 
-const mode = t.BLEND_HARD_LIGHT;
-const modeName = 'BLEND_HARD_LIGHT';
-const accent = [255, 220, 70];
-const base = [65, 75, 150];
-const blendLayer = t.layers.add({ blendMode: mode, opacity: 0.84 });
-const labelLayer = t.layers.add();
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
-
 t.draw(() => {
-	const time = t.frameCount * 0.04;
-	t.background(10, 12, 30);
-	const { cols, rows } = t.grid;
-	for (let y = -Math.floor(rows / 2); y < rows / 2; y += 3) {
-		for (let x = -Math.floor(cols / 2); x < cols / 2; x += 3) {
-			const wave = Math.sin(x * 0.18 - y * 0.12 + time);
+	t.background(28, 32, 26);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 12;
+	const bottom = Math.floor(t.grid.rows / 2) - 1;
+	const halfCols = Math.floor(t.grid.cols / 2) - 2;
+	let rowIndex = 0;
+	for (let y = safeTop + 2; y <= bottom - 1; y += 4) {
+		const stagger = rowIndex % 2 === 0 ? 0 : 4;
+		for (let x = -halfCols + stagger; x <= halfCols; x += 8) {
+			const tone = (rowIndex + Math.floor((x + halfCols) / 8)) % 2;
 			t.push();
 			t.translate(x, y);
-			t.char(wave > 0 ? '#' : ':');
-			t.charColor(base[0], base[1] + wave * 35, base[2]);
-			t.cellColor(8, 8, 24);
-			t.rect(2, 2);
+			t.char(tone === 0 ? '#' : ':');
+			t.cellColor(tone === 0 ? 95 : 185, tone === 0 ? 110 : 175, tone === 0 ? 90 : 150);
+			t.charColor(tone === 0 ? 140 : 215, tone === 0 ? 155 : 205, tone === 0 ? 125 : 180);
+			t.rect(7, 3);
 			t.pop();
 		}
+		rowIndex += 1;
 	}
-	blendLayer.draw(() => {
-		t.clear();
-		for (let ring = 0; ring < 4; ring++) {
-			for (let i = 0; i < 18; i++) {
-				const angle = i * 20 + ring * 27 - t.frameCount * 1.6;
-				const radius = 5 + ring * 4 + Math.sin(time * 2 + i) * 2.4;
-				t.push();
-				t.rotateZ(angle);
-				t.translate(radius, Math.sin(time + i) * 2);
-				t.char(ring % 2 ? 'X' : '#');
-				t.charColor(...accent);
-				t.cellColor(45 + ring * 20, 38 + ring * 12, 6);
-				t.rect(4, 2);
-				t.pop();
-			}
-		}
-	});
+});
+
+blendLayer.draw(() => {
+	t.clear();
+	const safeTop = -Math.floor(blendLayer.grid.rows / 2) + 12;
+	const areaHeight = Math.max(8, Math.floor(blendLayer.grid.rows / 2) - safeTop - 1);
+	const centerY = safeTop + Math.floor(areaHeight / 2);
+	const bladeSize = Math.max(4, Math.min(8, Math.floor(areaHeight * 0.42)));
+	const spreadX = Math.max(6, Math.floor(blendLayer.grid.cols * 0.24));
+	const spreadY = Math.max(0, Math.floor(areaHeight / 2) - bladeSize - 1);
+	t.push();
+	t.translate(Math.cos(t.secs * 1.1) * spreadX, centerY + Math.sin(t.secs * 0.9) * spreadY);
+	t.rotateZ(t.secs * 46);
+	t.char('/');
+	t.cellColor(30, 35, 65);
+	t.charColor(75, 85, 130);
+	t.triangle(-bladeSize, bladeSize * 0.7, bladeSize * 1.1, 0, -bladeSize * 0.6, -bladeSize * 0.7);
+	t.pop();
+	t.push();
+	t.translate(-Math.cos(t.secs * 1.1) * spreadX, centerY - Math.sin(t.secs * 0.9) * spreadY);
+	t.rotateZ(-t.secs * 54);
+	t.char('*');
+	t.cellColor(210, 250, 255);
+	t.charColor(245, 255, 255);
+	t.triangle(-bladeSize, -bladeSize * 0.7, bladeSize * 1.2, 1, -bladeSize * 0.6, bladeSize * 0.8);
+	t.pop();
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BLEND_HARD_LIGHT', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: HARD CONTRAST', x, y++, 100, 220, 255);
-	drawText('The top layer drives punch.', x, y++, 140, 160, 190);
-	drawText('Edges become more graphic.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5);
+	t.rect(38, 7);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('TEXTMODIFIER.BLEND_HARD_LIGHT', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('Top slice drives Multiply vs Screen', left + 3, top + 5);
+	t.charColor(140, 255, 200);
+	t.print(`MODE: ${state.useBlend ? 'HARD_LIGHT' : 'NORMAL'}`, left + 3, top + 6);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE: TOGGLE BLEND MODE', left + 3, top + 7);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

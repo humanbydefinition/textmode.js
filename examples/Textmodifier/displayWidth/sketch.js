@@ -1,81 +1,77 @@
 /**
  * @title Textmodifier.displayWidth
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
-const labelLayer = t.layers.add();
-let displayW = 0;
-let ratio = 0;
+const labelLayer = t.layers.add({ fontSize });
+
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
 
 t.draw(() => {
 	t.background(7, 10, 18);
-	displayW = t.displayWidth;
-	ratio = t.windowWidth / Math.max(1, displayW);
+	const halfCols = Math.floor(t.grid.cols / 2);
+	const halfRows = Math.floor(t.grid.rows / 2);
 
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const freqScale = displayW * 0.0001;
+	// The wave frequency follows the physical screen width, measured in pixels.
+	const frequency = t.displayWidth * 0.001;
+	const centerRow = 0;
 
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const waveY = Math.round(Math.sin(x * freqScale * 10 + t.frameCount * 0.04) * (hh * 0.4));
-			const isWave = y === waveY;
-			const isCenter = y === 0;
+	for (let y = -halfRows; y <= halfRows; y += 1) {
+		for (let x = -halfCols; x <= halfCols; x += 1) {
+			const waveRow = Math.round(Math.sin(x * frequency + t.frameCount * 0.04) * (halfRows * 0.4));
 
-			t.push();
-			t.translate(x, y);
-
-			if (isWave) {
+			if (y === waveRow) {
 				t.charColor(100, 255, 180);
 				t.cellColor(15, 45, 30);
-				t.char('=');
-			} else if (isCenter) {
+				t.print('=', x, y);
+			} else if (y === centerRow) {
 				t.charColor(40, 70, 100);
 				t.cellColor(7, 10, 18);
-				t.char('-');
+				t.print('-', x, y);
 			} else {
 				t.charColor(25, 40, 60);
 				t.cellColor(7, 10, 18);
-				t.char(x % 10 === 0 ? ':' : '.');
+				t.print(x % 10 === 0 ? ':' : '.', x, y);
 			}
-
-			t.point();
-			t.pop();
 		}
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.DISPLAYWIDTH', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: SCREEN WIDTH METRICS', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('displayWidth reads total screen width.', x, y++);
-	t.print('Oscilloscope wavelength scales with displayW.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(255, 200, 100);
-	t.print(`DISPLAY WIDTH: ${displayW} PX`, x, y++);
-	t.charColor(140, 255, 180);
-	t.print(`WINDOW RATIO: ${(ratio * 100).toFixed(0)}%`, x, y++);
-	t.pop();
+	const windowRatio = Math.round((t.windowWidth / Math.max(1, t.displayWidth)) * 100);
+	drawLabel([
+		['TEXTMODIFIER.DISPLAYWIDTH', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: PHYSICAL SCREEN WIDTH', [140, 210, 255]],
+		['t.displayWidth returns screen.width.', [140, 160, 190]],
+		['It ignores browser window resizing.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SCREEN WIDTH: ${t.displayWidth} PX`, [140, 255, 200]],
+		[`WINDOW RATIO: ${windowRatio}%`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

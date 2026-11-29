@@ -1,79 +1,99 @@
 /**
  * @title conversion.TextmodeConversionManager.unregister
  */
-const IMAGE_URL = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=900&q=80';
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight });
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const sourceArt = Object.assign(document.createElement('canvas'), { width: 160, height: 96 });
+const ctx = sourceArt.getContext('2d');
+const state = { texture: null, busy: false };
 
-const labelLayer = t.layers.add();
-let img = null;
-let registered = false;
-let customShader = null;
+const fragSource = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_image, u_charPaletteTexture;
+uniform int u_charCount;
+uniform ivec2 u_charPaletteDimensions;
+layout(location = 0) out vec4 o_character;
+layout(location = 1) out vec4 o_primaryColor;
+layout(location = 2) out vec4 o_secondaryColor;
+void main() {
+	float level = clamp(texture(u_image, vec2(v_uv.x, 1.0 - v_uv.y)).r * (0.72 + 0.28 * sin(v_uv.x * 75.0) * sin(v_uv.y * 45.0)), 0.0, 1.0);
+	int idx = clamp(int(level * float(u_charCount)), 0, max(u_charCount - 1, 0));
+	int cols = max(u_charPaletteDimensions.x, 1);
+	o_character = vec4(texelFetch(u_charPaletteTexture, ivec2(idx % cols, idx / cols), 0).rg, 0.0, 0.0);
+	o_primaryColor = vec4(mix(vec3(0.35, 0.76, 1.0), vec3(1.0, 0.54, 0.16), level), 1.0);
+	o_secondaryColor = vec4(0.05, 0.03, 0.06, 1.0);
+}`;
 
-t.setup(async () => {
-	const vert = `#version 300 es\nin vec4 a_position; in vec2 a_uv; out vec2 v_uv; void main() { gl_Position = a_position; v_uv = a_uv; }`;
-	const frag = `#version 300 es\nprecision highp float; in vec2 v_uv; uniform sampler2D u_image; layout(location = 0) out vec4 o_character; layout(location = 1) out vec4 o_primaryColor; layout(location = 2) out vec4 o_secondaryColor; void main() { vec4 col = texture(u_image, v_uv); float greenLuma = col.g; o_character = vec4(greenLuma * 0.8, 0.0, 0.0, 0.0); o_primaryColor = vec4(0.1, 0.9, 0.3, 1.0); o_secondaryColor = vec4(0.01, 0.05, 0.02, 1.0); }`;
-
-	customShader = await t.createShader(vert, frag);
-
+async function toggleCartridge() {
+	if (!state.texture || state.busy) return;
+	if (t.conversions.has('ember-grid')) {
+		state.texture.conversionMode('brightness');
+		t.conversions.unregister('ember-grid');
+		return;
+	}
+	state.busy = true;
+	const shader = await t.createMaterialShader(fragSource);
 	t.conversions.register({
-		id: 'green-custom',
-		createShader: () => customShader,
-		createUniforms: (ctx) => ({ u_image: ctx.source.texture }),
+		id: 'ember-grid',
+		createShader: () => shader,
+		createUniforms: (context) => context.createBaseUniforms(),
 	});
-
-	img = await t.loadImage(IMAGE_URL);
-	img.characters(' .:-=+*#%@');
-	img.conversionMode('green-custom');
-	registered = true;
+	state.texture.conversionMode('ember-grid');
+	state.busy = false;
+}
+t.setup(async () => {
+	state.texture = t.createTexture(sourceArt).characters(' .:-=+*#%@').charColorMode('sampled');
+	await toggleCartridge();
+});
+t.mouseClicked(toggleCartridge);
+t.keyPressed((event) => {
+	if (event.key === ' ') toggleCartridge();
 });
 
 t.draw(() => {
-	t.background(6, 8, 20);
-	if (img) {
-		t.image(img, t.grid.cols - 8, t.grid.rows - 10);
-	}
+	t.background(8, 8, 12);
+	if (!state.texture) return;
+	ctx.fillStyle = '#0e1324';
+	ctx.fillRect(0, 0, 160, 96);
+	ctx.fillStyle = '#bae6fd';
+	ctx.fillRect(60 + Math.cos(t.secs * 1.8) * 48, 28 + Math.sin(t.secs * 1.8) * 18, 40, 40);
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const viewHeight = Math.max(6, Math.min(14, Math.floor(t.grid.rows / 2) - safeTop - 2));
+	t.translate(0, safeTop + Math.floor(viewHeight / 2) + 1);
+	t.image(state.texture, Math.min(44, t.grid.cols - 8), viewHeight);
+	t.resetMatrix();
 });
-
-t.mouseClicked(() => {
-	if (!registered || !img) return;
-	img.conversionMode('brightness');
-	t.conversions.unregister('green-custom');
-	registered = false;
-});
-
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
-	t.pop();
-}
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const mode = registered ? 'green-custom' : 'brightness';
-
-	drawText('CONVERSION.UNREGISTER', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: DISPOSE CONVERSION STRATEGY', x, y++, 100, 220, 255);
-	drawText('Removes registered custom logic.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`ACTIVE MODE: ${mode}`, x, y++, 140, 190, 255);
-	drawText(
-		registered ? 'Click to unregister green-custom.' : 'Strategy unregistered successfully.',
-		x,
-		y++,
-		180,
-		255,
-		180
-	);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5);
+	t.rect(38, 7);
+	t.resetMatrix();
+	t.charColor(120, 240, 180);
+	t.print('CONVERSION.MANAGER.UNREGISTER', left + 3, top + 3);
+	t.charColor(70, 100, 140);
+	t.print('------------------------------------', left + 3, top + 4);
+	t.charColor(140, 210, 255);
+	t.print('unregister drops filter & falls back', left + 3, top + 5);
+	t.charColor(140, 255, 200);
+	t.print(`has('ember-grid'): ${t.conversions.has('ember-grid')}`, left + 3, top + 6);
+	t.charColor(255, 200, 80);
+	t.print('CLICK/SPACE: EJECT / INSERT FILTER', left + 3, top + 7);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

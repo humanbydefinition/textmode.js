@@ -4,69 +4,84 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 const RAMP = ' .:-=+*#%@';
+const MAX_SHIFT = 8;
+
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.char(' ');
+	t.rect(width, rows.length + 2);
+	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+}
+
+let topRowShift = 0;
 
 t.draw(() => {
 	t.background(6, 10, 24);
-	const cols = t.grid.cols,
-		rows = t.grid.rows;
-	const left = -Math.floor((cols - 1) / 2),
-		right = left + cols - 1;
-	const top = -Math.floor(rows / 2),
-		bottom = top + rows - 1;
-	const tm = t.frameCount * 0.05;
+	const left = -Math.floor((t.grid.cols - 1) / 2);
+	const right = left + t.grid.cols - 1;
+	const top = -Math.floor(t.grid.rows / 2);
+	const bottom = top + t.grid.rows - 1;
+	const time = t.frameCount * 0.05;
+
+	topRowShift = Math.sin(time * 1.8 + top * 0.2) * MAX_SHIFT;
 
 	for (let y = top; y <= bottom; y++) {
-		const shiftX = Math.sin(tm * 1.8 + y * 0.2) * 8;
+		const shift = Math.sin(time * 1.8 + y * 0.2) * MAX_SHIFT;
+
+		t.push();
+		t.translate(0, y);
+		t.translateX(shift); // the featured call: this row slides along X only
 
 		for (let x = left; x <= right; x++) {
-			const wave = Math.sin((x + shiftX) * 0.25 + tm);
-			const norm = (wave + 1) * 0.5;
-
-			const charKey = RAMP[Math.floor(norm * (RAMP.length - 1))];
+			const wave = Math.sin((x + shift) * 0.25 + time);
+			const brightness = (wave + 1) * 0.5;
 
 			t.push();
-			t.translate(0, y);
-			t.translateX(shiftX);
 			t.translate(x, 0);
-			t.charColor(Math.floor(100 + norm * 155), Math.floor(220 - norm * 60), Math.floor(255 - norm * 100));
-			t.cellColor(Math.floor(8 + norm * 14), Math.floor(24 + norm * 16), Math.floor(40 + norm * 20));
-			t.char(charKey);
+			t.char(RAMP[Math.floor(brightness * (RAMP.length - 1))]);
+			t.charColor(100 + brightness * 155, 220 - brightness * 60, 255 - brightness * 100);
+			t.cellColor(8 + brightness * 14, 24 + brightness * 16, 40 + brightness * 20);
 			t.point();
 			t.pop();
 		}
+
+		t.pop();
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3,
-		x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.TRANSLATEX', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: HORIZONTAL SINE WAVE MATRIX', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Shifts origin along X-axis independently', x, y++);
-	t.print('without affecting Y or Z coordinates.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print('DISPLACEMENT: FULL-SCREEN X-AXIS WAVE', x, y++);
-	t.pop();
+	drawLabel([
+		['TEXTMODIFIER.TRANSLATEX', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: X-ONLY ORIGIN SHIFT', [140, 210, 255]],
+		['t.translateX(dx) moves the origin', [140, 160, 190]],
+		['along X and leaves Y and Z alone.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`TOP ROW SHIFT: ${topRowShift.toFixed(1)} CELLS`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

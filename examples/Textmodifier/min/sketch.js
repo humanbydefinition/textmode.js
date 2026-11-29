@@ -4,59 +4,80 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
-let low = 0;
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const BAR_COUNT = 15;
+const BAR_SPACING = 3;
+const BAR_TOP_Y = 6;
+const FIRST_BAR_X = -21;
+let lowest = 0;
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	t.background(4, 8, 17);
-	const values = [];
-	for (let i = 0; i < 15; i++) {
-		values.push(t.round(t.sin(t.frameCount * 0.035 + i * 0.7) * 7 + t.cos(i) * 3));
-	}
-	low = t.min(values);
 
+	const values = [];
+	for (let i = 0; i < BAR_COUNT; i++) {
+		// Two slow waves change the bar lengths, so the shortest bar moves.
+		const swell = t.sin(t.frameCount * 0.035 + i * 0.7) * 7;
+		const offset = t.cos(i) * 3;
+		values.push(t.round(swell + offset));
+	}
+
+	lowest = t.min(values);
+
+	// Every bar hangs from the same row, so its length shows the value.
 	for (let i = 0; i < values.length; i++) {
-		const x = -21 + i * 3;
-		const isLow = values[i] === low;
+		const isLowest = values[i] === lowest;
 		t.push();
-		t.translate(x, 6 - values[i] / 2);
-		t.char(isLow ? '@' : '#');
-		t.charColor(isLow ? 255 : 80, isLow ? 215 : 140, isLow ? 110 : 230);
+		t.translate(FIRST_BAR_X + i * BAR_SPACING, BAR_TOP_Y - values[i] / 2);
+		t.char(isLowest ? '@' : '#');
+		t.charColor(isLowest ? 255 : 80, isLowest ? 215 : 140, isLowest ? 110 : 230);
 		t.rect(1, t.abs(values[i]) + 1);
 		t.pop();
 	}
 
+	// The orange line marks the end of the lowest bar across the field.
 	t.char('-');
 	t.charColor(255, 160, 110);
-	t.line(-23, 6 - low, 23, 6 - low);
+	t.line(FIRST_BAR_X - 2, BAR_TOP_Y - lowest, FIRST_BAR_X + 44, BAR_TOP_Y - lowest);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -t.floor(t.grid.cols / 2);
-	const top = -t.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.MIN', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: LOWER ENVELOPE', x, y++, 100, 220, 255);
-	drawText('min(array) finds the lowest bar.', x, y++, 140, 160, 190);
-	drawText('The orange line follows it.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MIN: ${low}`, x, y++, 220, 230, 255);
+	drawLabel([
+		['TEXTMODIFIER.MIN', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SMALLEST VALUE', [140, 210, 255]],
+		['min(values) finds the smallest.', [140, 160, 190]],
+		['The @ bar sets the orange line.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`MIN: ${lowest}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

@@ -4,53 +4,70 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const mode = t.TRIANGLE_STRIP;
-const modeName = 'TRIANGLE_STRIP';
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
 	const time = t.frameCount * 0.04;
+	const vertexCount = 42;
+	const halfWidth = 2.5;
+
 	t.background(5, 12, 26);
-	t.beginShape(mode);
-	for (let i = 0; i < 42; i++) {
-		const p = i / 41;
-		const x = -20 + p * 40;
-		const wave = Math.sin(p * Math.PI * 5 + time * 2) * 4;
-		const side = i % 2 === 0 ? -2.5 : 2.5;
+
+	// TRIANGLE_STRIP builds one triangle for each vertex after the second.
+	t.beginShape(t.TRIANGLE_STRIP);
+	for (let i = 0; i < vertexCount; i++) {
+		const progress = i / (vertexCount - 1);
+		const x = -20 + progress * 40;
+		const wave = Math.sin(progress * Math.PI * 5 + time * 2) * 4;
+		// Alternating offsets give the strip its two edges.
+		const offset = i % 2 === 0 ? -halfWidth : halfWidth;
+
 		t.char(i % 2 === 0 ? '/' : '\\');
-		t.charColor(100 + p * 120, 240 - p * 70, 255);
-		t.cellColor(8, 28 + p * 40, 45 + p * 70);
-		t.vertex(x, wave + side);
+		t.charColor(100 + progress * 120, 240 - progress * 70, 255);
+		t.cellColor(8, 28 + progress * 40, 45 + progress * 70);
+		t.vertex(x, wave + offset);
 	}
 	t.endShape();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.TRIANGLE_STRIP', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: CONNECTED RIBBON', x, y++, 100, 220, 255);
-	drawText('Each new vertex adds a face.', x, y++, 140, 160, 190);
-	drawText('Alternating sides make width.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.TRIANGLE_STRIP', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: CONNECTED TRIANGLE BAND', [140, 210, 255]],
+		['Each new vertex adds one triangle', [140, 160, 190]],
+		['to the same connected strip.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['MODE: t.TRIANGLE_STRIP', [140, 255, 200]],
+		['VERTICES: 42 ALONG ONE STRIP', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

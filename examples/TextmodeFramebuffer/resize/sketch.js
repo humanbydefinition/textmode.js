@@ -1,142 +1,96 @@
 /**
  * @title TextmodeFramebuffer.resize
- * @author codex
- * @description Dynamically resizes offscreen framebuffer attachments while preserving rendering pipeline state.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const cellSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: cellSize() });
+const labelLayer = t.layers.add({ fontSize: cellSize() });
+const RATIOS = ['3:2', '16:9', '21:9', '4:3'];
+const WIDTHS = [18, 28, 34, 16];
+const HEIGHTS = [12, 10, 8, 14];
+let presetIndex = 0;
+const fb = t.createFramebuffer({ width: WIDTHS[0], height: HEIGHTS[0] });
 
-const labelLayer = t.layers.add({ fontSize: 16 });
-let curW = 20,
-	curH = 14;
-const fb = t.createFramebuffer({ width: curW, height: curH });
-
-const drawBox = (cx, cy, w, h, label, r, g, b) => {
-	const x1 = cx - Math.floor(w / 2) - 1,
-		x2 = x1 + w + 1,
-		y1 = cy - Math.floor(h / 2) - 1,
-		y2 = y1 + h + 1;
-	t.charColor(r, g, b);
-	t.cellColor(8, 10, 24, 220);
-	for (let x = x1; x <= x2; x++)
-		for (const [y, ch] of [
-			[y1, x === x1 || x === x2 ? '+' : '-'],
-			[y2, x === x1 || x === x2 ? '+' : '-'],
-		]) {
-			t.push();
-			t.translate(x, y);
-			t.char(ch);
-			t.point();
-			t.pop();
-		}
-	for (let y = y1 + 1; y < y2; y++)
-		for (const x of [x1, x2]) {
-			t.push();
-			t.translate(x, y);
-			t.char('|');
-			t.point();
-			t.pop();
-		}
-	t.push();
-	t.printAlign('center', 'middle');
-	t.translate(cx, y1);
-	t.charColor(235, 250, 255);
-	t.cellColor(8, 10, 24, 240);
-	t.print(` ${label} `, 0, 0);
-	t.pop();
-};
-
-const drawCore = (w, h, time) => {
-	for (let i = 4; i >= 1; i--) {
-		t.push();
-		t.rotateZ((time * (i % 2 === 0 ? 35 : -35) * (5 - i)) % 360);
-		t.char(' .:-+#'[i]);
-		t.charColor(i === 4 ? 235 : i % 2 === 0 ? 70 : 140, i === 4 ? 250 : i % 2 === 0 ? 220 : 90, 255);
-		t.cellColor(10, 14, 28, 80 + i * 35);
-		const rx = Math.max(2, Math.round(w * i * 0.21)),
-			ry = Math.max(2, Math.round(h * i * 0.21));
-		i === 3 || i === 2 ? t.ellipse(rx, ry) : t.rect(rx, ry);
-		t.pop();
-	}
-	t.push();
-	t.rotateZ((time * 20) % 360);
-	t.char('.');
-	t.charColor(235, 250, 255);
-	t.line(-w * 0.42, 0, w * 0.42, 0);
-	t.line(0, -h * 0.42, 0, h * 0.42);
-	t.pop();
-};
+function stepAspect(delta) {
+	presetIndex = (presetIndex + delta + RATIOS.length) % RATIOS.length;
+}
+t.mouseClicked(() => stepAspect(1));
+t.keyPressed((e) => {
+	if (e.key === 'ArrowRight' || e.key === ' ') stepAspect(1);
+	else if (e.key === 'ArrowLeft') stepAspect(-1);
+});
 
 t.draw(() => {
-	t.background(8, 10, 24);
-	const time = t.frameCount * 0.035,
-		halfW = Math.floor(t.grid.cols / 2),
-		halfH = Math.floor(t.grid.rows / 2);
-	const scrub = Number.isFinite(t.mouse.x)
-		? Math.max(0, Math.min(1, (t.mouse.x + halfW) / (halfW * 2)))
-		: Math.sin(time * 1.4) * 0.5 + 0.5;
-	const minW = 10,
-		maxW = Math.min(34, Math.max(16, Math.floor(halfW * 0.82))),
-		minH = 6,
-		maxH = Math.min(22, Math.max(10, Math.floor(halfH * 0.72)));
-	const targetW = Math.round(minW + scrub * (maxW - minW)),
-		targetH = Math.round(minH + scrub * (maxH - minH));
-	if (targetW !== curW || targetH !== curH) {
-		fb.resize(targetW, targetH);
-		curW = targetW;
-		curH = targetH;
-	}
+	t.background(10, 14, 24);
+	const targetW = Math.min(WIDTHS[presetIndex], Math.max(12, t.grid.cols - 6));
+	const targetH = Math.min(HEIGHTS[presetIndex], Math.max(6, t.grid.rows - 16));
+	if (fb.width !== targetW || fb.height !== targetH) fb.resize(targetW, targetH);
 
 	fb.begin();
-	t.clear();
-	t.background(8, 10, 24);
-	drawCore(curW, curH, time);
+	t.background(158, 62, 92);
+	const w = fb.width;
+	const h = fb.height;
+	t.char('O');
+	t.charColor(255, 242, 145);
+	t.cellColor(245, 162, 58);
+	t.translate(w * 0.18, -h * 0.08 + Math.sin(t.secs * 1.4) * 0.5);
+	t.ellipse(3, 3);
+	t.resetMatrix();
+	t.char('^');
+	t.charColor(165, 108, 152);
+	t.cellColor(38, 26, 62);
+	t.triangle(-w * 0.52, h * 0.25, -w * 0.14, -h * 0.24, w * 0.24, h * 0.25);
+	t.cellColor(28, 20, 48);
+	t.triangle(-w * 0.06, h * 0.25, w * 0.26, -h * 0.16, w * 0.54, h * 0.25);
+	t.char('~');
+	t.charColor(125, 175, 240);
+	t.cellColor(20, 26, 58);
+	t.translate(0, h * 0.38);
+	t.rect(w, Math.max(2, h * 0.28));
 	fb.end();
 
-	t.charColor(140, 90, 255);
-	t.cellColor(8, 10, 24, 200);
-	for (let y = -halfH + 1; y <= halfH - 2; y++) {
-		t.push();
-		t.translate(0, y);
-		t.char(y === -halfH + 1 || y === halfH - 2 ? '+' : '|');
-		t.point();
-		t.pop();
-	}
-
-	const leftCX = -Math.floor(halfW * 0.52),
-		rightCX = Math.floor(halfW * 0.52),
-		cy = 2;
-	const baseW = Math.min(22, Math.max(12, Math.floor(halfW * 0.68))),
-		baseH = Math.min(15, Math.max(8, Math.floor(halfH * 0.58)));
-	t.push();
-	t.translate(leftCX, cy);
-	t.char(' ');
-	t.cellColor(8, 10, 24);
-	t.rect(baseW, baseH);
-	drawCore(baseW, baseH, time);
-	t.pop();
-	drawBox(leftCX, cy, baseW, baseH, '[A] BASELINE', 70, 220, 255);
-	t.push();
-	t.translate(rightCX, cy);
+	const centerY = Math.max(-Math.floor(t.grid.rows / 2) + 19, 2);
+	const leftX = -targetW / 2 - 0.5;
+	const topY = centerY - targetH / 2 - 0.5;
+	t.printAlign('left', 'top');
+	t.charColor(255, 196, 72);
+	t.cellColor(10, 14, 24);
+	t.print(`+-${' '.repeat(targetW - 2)}-+`, leftX, topY);
+	t.print(`|${' '.repeat(targetW)}|`, leftX, topY + 1);
+	t.print(`|${' '.repeat(targetW)}|`, leftX, topY + targetH);
+	t.print(`+-${' '.repeat(targetW - 2)}-+`, leftX, topY + targetH + 1);
+	t.translate(0, centerY);
 	t.image(fb);
-	t.pop();
-	drawBox(rightCX, cy, curW, curH, `[B] FB ${curW}x${curH}`, 140, 90, 255);
+	t.resetMatrix();
+	t.printAlign('center', 'middle');
+	t.print(`${RATIOS[presetIndex]}  [${fb.width}x${fb.height}]`, 0, topY + targetH + 2.5, { markup: false });
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const lines = [
+		['TEXTMODEFRAMEBUFFER.RESIZE', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: VIEWFINDER ASPECT MASK', [140, 210, 255]],
+		['resize() adapts the live FBO size.', [140, 160, 190]],
+		[`ASPECT: ${RATIOS[presetIndex]} | FB ${fb.width}x${fb.height}`, [140, 255, 200]],
+		['CLICK/SPACE/ARROWS: STEP ASPECT', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(10, 14, 24, 220);
-	// Inline colors keep the complete telemetry panel in one text block.
-	const panel = `[fg=#46dcff]TEXTMODEFRAMEBUFFER.RESIZE[/fg]
-[fg=#8c5aff]------------------------------------[/fg]
-[fg=#ebfaff]A: FIXED PIPELINE | B: RESIZED FB[/fg]
-[fg=#46dcff]ATTACHMENTS: ${curW}x${curH} TEXTURE CELLS[/fg]
-[fg=#8c5aff]SCRUB: MOUSE X . IDLE: AUTO-SINE[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	for (let i = 0; i < lines.length; i += 1) {
+		t.charColor(...lines[i][1]);
+		t.print(lines[i][0], left + 3, top + 3 + i, { markup: false });
+	}
 });
 
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(cellSize());
+	for (const layer of t.layers.all) layer.fontSize(cellSize());
+});

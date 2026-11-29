@@ -1,66 +1,90 @@
 /**
  * @title TextmodeLayer.loadFont
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const FONT_URL = 'https://cdn.jsdelivr.net/gh/humanbydefinition/textmode.js@main/examples/assets/Bescii-Mono.ttf';
+const size = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: size });
 
-const detailedLayer = t.layers.add({ blendMode: t.BLEND_SCREEN });
-const labelLayer = t.layers.add();
+const accentLayer = t.layers.add({ fontSize: size });
+const labelLayer = t.layers.add({ fontSize: size });
 
-function drawText(text, x, y, rgb = [255, 255, 255]) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(rgb[0], rgb[1], rgb[2]);
-	t.print(text, x, y);
-	t.pop();
-}
-
+const SPECIMEN = 'AaBbCc 0123 TEXTMODE';
+const CARET_COLOR = [255, 240, 160];
+let status = 'LOADING';
 t.setup(async () => {
-	await detailedLayer.loadFont('../../primitives/FROGBLOCK-V2.1.ttf');
+	try {
+		// Only this layer swaps its glyph atlas; the base layer keeps Ursa.
+		await accentLayer.loadFont(FONT_URL);
+		accentLayer.fontSize(size);
+		status = 'BESCII READY';
+	} catch {
+		status = 'LOAD FAILED';
+	}
 });
+
+function drawSpecimen(y, color) {
+	const start = -Math.floor(SPECIMEN.length / 2);
+	const caret = Math.floor(t.frameCount * 0.15) % SPECIMEN.length;
+	for (let index = 0; index < SPECIMEN.length; index++) {
+		const glyphColor = index === caret ? CARET_COLOR : color;
+		t.charColor(glyphColor[0], glyphColor[1], glyphColor[2]);
+		t.print(SPECIMEN[index], start + index, y);
+	}
+	// A caret marks the same glyph index in both atlases.
+	t.charColor(CARET_COLOR[0], CARET_COLOR[1], CARET_COLOR[2]);
+	t.print('^', start + caret, y + 1);
+}
 
 t.draw(() => {
 	t.background(6, 10, 22);
-
-	t.push();
-	t.translate(0, 0);
-	t.charColor(40, 50, 80);
-	t.char('#');
-	t.rect(14, 8);
-	t.pop();
+	const ruleLength = Math.max(16, t.grid.cols - 10);
+	t.charColor(120, 210, 255);
+	t.print('DEFAULT ATLAS', -6, -6);
+	drawSpecimen(-4, [120, 210, 255]);
+	t.charColor(45, 60, 90);
+	t.print('-'.repeat(ruleLength), -Math.floor(ruleLength / 2), 0);
 });
 
-detailedLayer.draw(() => {
+accentLayer.draw(() => {
 	t.clear();
-
-	t.push();
-	t.translate(0, 0);
-	t.charColor(255, 225, 140, 180);
-	t.char('0'); // A distinctive glyph in Frogblock
-	t.rect(8, 4);
-	t.pop();
+	if (status !== 'BESCII READY') return;
+	t.charColor(255, 170, 110);
+	t.print('BESCII ATLAS', -6, 2);
+	drawSpecimen(4, [255, 180, 120]);
 });
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	drawText('TEXTMODELAYER.LOADFONT', x, y++, [100, 255, 140]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('CONCEPT: LOAD FONT PER LAYER', x, y++, [100, 220, 255]);
-	drawText('Base keeps the default font.', x, y++, [140, 160, 190]);
-	drawText('Overlay loads Frogblock.', x, y++, [140, 160, 190]);
-	drawText('------------------------------------', x, y++, [80, 100, 150]);
-	drawText('BASE: URSA DEFAULT', x, y++, [140, 180, 255]);
-	drawText('LAYER: FROGBLOCK', x, y++, [255, 225, 140]);
+	const glyphCount = status === 'BESCII READY' ? Math.min(9999, accentLayer.font.characters.length) : 0;
+	drawLabel([
+		['TEXTMODELAYER.LOADFONT', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: FONT PER LAYER', [140, 210, 255]],
+		['Base keeps the default Ursa atlas.', [140, 160, 190]],
+		['Accent layer loads a web font.', [140, 160, 190]],
+		[`STATUS: ${status}`, [140, 255, 200]],
+		[`GLYPHS: ${glyphCount}`, [140, 255, 200]],
+	]);
 });
-
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

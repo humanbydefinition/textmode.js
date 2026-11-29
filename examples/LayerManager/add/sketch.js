@@ -1,91 +1,98 @@
 /**
  * @title LayerManager.add
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
 
+// Screen blend brightens every cell where the amber field overlaps the base field.
+const amberLayer = t.layers.add({ fontSize, blendMode: t.BLEND_SCREEN, opacity: 0.85 });
+// Additive blend sums light, so the teal ripples glow over both fields.
+const tealLayer = t.layers.add({ fontSize, blendMode: t.BLEND_ADDITIVE, opacity: 0.75 });
+const labelLayer = t.layers.add({ fontSize });
+
+// Denser glyphs mark higher field values.
 const RAMP = ' .:-=+*#%@';
 
-const layer1 = t.layers.add({ blendMode: t.BLEND_SCREEN, opacity: 0.85 });
-const layer2 = t.layers.add({ blendMode: t.BLEND_ADDITIVE, opacity: 0.75 });
-const labelLayer = t.layers.add();
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
 
-function drawField(fn, fg, bg, minV = 0.3) {
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	for (let y = -hh; y <= hh; y += 1) {
-		for (let x = -hw; x <= hw; x += 1) {
-			const v = fn(x, y);
-			if (v > minV) {
-				const idx = Math.min(RAMP.length - 1, Math.floor(((v - minV) / (1 - minV)) * RAMP.length));
-				t.push();
-				t.translate(x, y);
-				t.charColor(fg[0], fg[1], fg[2]);
-				t.cellColor(bg[0], bg[1], bg[2]);
-				t.char(RAMP[idx]);
-				t.point();
-				t.pop();
-			}
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
+
+// Stamp one glyph per cell where the field value rises above the threshold.
+function drawField(valueAt, threshold, charRgb, cellRgb) {
+	const halfCols = Math.floor(t.grid.cols / 2);
+	const halfRows = Math.floor(t.grid.rows / 2);
+
+	for (let y = -halfRows; y <= halfRows; y += 1) {
+		for (let x = -halfCols; x <= halfCols; x += 1) {
+			const value = valueAt(x, y);
+			if (value <= threshold) continue;
+
+			// Remap the part above the threshold onto the glyph ramp.
+			const span = (value - threshold) / (1 - threshold);
+			const rampIndex = Math.min(RAMP.length - 1, Math.floor(span * RAMP.length));
+			t.charColor(charRgb[0], charRgb[1], charRgb[2]);
+			t.cellColor(cellRgb[0], cellRgb[1], cellRgb[2]);
+			t.print(RAMP[rampIndex], x, y);
 		}
 	}
 }
 
 t.draw(() => {
 	t.background(6, 10, 22);
-	const tm = t.frameCount * 0.02;
-	const f = (x, y) => (Math.sin(x * 0.08 + tm) + Math.cos(y * 0.1 + tm)) * 0.5 + 0.5;
-	drawField(f, [40, 70, 110], [10, 16, 32], 0.4);
+	const time = t.frameCount * 0.02;
+	// Dim diagonal wave that the two added layers move over.
+	const valueAt = (x, y) => (Math.sin(x * 0.08 + time) + Math.cos(y * 0.1 + time)) * 0.5 + 0.5;
+	drawField(valueAt, 0.4, [40, 70, 110], [10, 16, 32]);
 });
 
-layer1.draw(() => {
+amberLayer.draw(() => {
 	t.clear();
-	const tm = t.frameCount * 0.03;
-	const f = (x, y) => Math.sin(x * 0.1 + y * 0.08 + tm) * Math.cos(x * 0.08 - y * 0.12 + tm * 0.8);
-	drawField(f, [240, 150, 40], [60, 30, 8], 0.25);
+	const time = t.frameCount * 0.03;
+	const valueAt = (x, y) => Math.sin(x * 0.1 + y * 0.08 + time) * Math.cos(x * 0.08 - y * 0.12 + time * 0.8);
+	drawField(valueAt, 0.25, [240, 150, 40], [60, 30, 8]);
 });
 
-layer2.draw(() => {
+tealLayer.draw(() => {
 	t.clear();
-	const tm = t.frameCount * 0.04;
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const cx = Math.cos(tm) * (hw * 0.4);
-	const cy = Math.sin(tm * 0.8) * (hh * 0.4);
-	const f = (x, y) =>
-		(Math.sin(Math.hypot(x - cx, y - cy) * 0.35 - tm * 1.5) +
-			Math.sin(Math.hypot(x + cx, y + cy) * 0.35 - tm * 1.5)) *
-		0.5;
-	drawField(f, [40, 220, 200], [8, 50, 45], 0.3);
+	const time = t.frameCount * 0.04;
+	const halfCols = Math.floor(t.grid.cols / 2);
+	const halfRows = Math.floor(t.grid.rows / 2);
+	// The ripple source orbits the center while its rings travel outwards.
+	const orbitX = Math.cos(time) * halfCols * 0.4;
+	const orbitY = Math.sin(time * 0.8) * halfRows * 0.4;
+	const valueAt = (x, y) => Math.sin(Math.hypot(x - orbitX, y - orbitY) * 0.35 - time * 1.5);
+	drawField(valueAt, 0.3, [40, 220, 200], [8, 50, 45]);
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('LAYERMANAGER.ADD', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: GENERATIVE LAYERED FIELDS', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Adds user layers to composite fields.', x, y++);
-	t.print('Layers blend screen & additive passes.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print('USER LAYERS ADDED: 2', x, y++);
-	t.pop();
+	drawLabel([
+		['LAYERMANAGER.ADD', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LAYER COMPOSITING', [140, 210, 255]],
+		['Adds layers that composite in order.', [140, 160, 190]],
+		['Screen and additive blend the fields.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SCENE LAYERS: ${t.layers.all.length - 1}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });

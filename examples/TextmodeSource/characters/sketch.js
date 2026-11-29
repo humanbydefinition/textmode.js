@@ -1,96 +1,93 @@
 /**
  * @title TextmodeSource.characters
- * @author codex
- * @description Dynamically modifies the ASCII character ramp used for luminance conversion across cellular wave patterns.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
+const RAMPS = [' .:-=+*#%@', ' 01', ' ~+=#', ' .oO@'];
+const t = textmode.create({
+	width: window.innerWidth,
+	height: window.innerHeight,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const canvasArt = Object.assign(document.createElement('canvas'), { width: 96, height: 64 });
+const ctx = canvasArt.getContext('2d');
+const sourceTex = t
+	.createTexture(canvasArt)
+	.charColorMode('fixed')
+	.charColor(145, 255, 120)
+	.cellColorMode('fixed')
+	.cellColor(24, 16, 12);
+const state = { rampIndex: 0, auto: true, lastStep: 0 };
 
-const cw = 48,
-	ch = 28;
-const canvas = Object.assign(document.createElement('canvas'), { width: cw, height: ch });
-const ctx = canvas.getContext('2d'),
-	source = t.createTexture(canvas);
-const labelLayer = t.layers.add({ fontSize: 16 });
-
-const RAMPS = [
-	{ name: 'R2 Standard', chars: ' .:+*#%@' },
-	{ name: 'Orbital Soft', chars: ' .oO0@' },
-	{ name: 'Linear Hatch', chars: ' -:=+*#' },
-	{ name: 'Sparse Dot', chars: ' .:*@' },
-];
-
-let rampIdx = 0,
-	px = cw / 2,
-	py = ch / 2;
-source.characters(RAMPS[0].chars);
-source.cellColor(10, 16, 12, 255);
-
-function cycleRamp() {
-	rampIdx = (rampIdx + 1) % RAMPS.length;
-	source.characters(RAMPS[rampIdx].chars);
+function stepRamp(delta, fromUser) {
+	if (fromUser) state.auto = false;
+	state.rampIndex = (state.rampIndex + delta + 4) % 4;
+	state.lastStep = t.frameCount;
 }
-t.mouseClicked(cycleRamp);
-t.keyPressed(cycleRamp);
+t.mouseClicked(() => stepRamp(1, true));
+t.keyPressed((event) => {
+	if (event.key === 'ArrowRight' || event.key === ' ') stepRamp(1, true);
+	else if (event.key === 'ArrowLeft') stepRamp(-1, true);
+});
+
+function paintSphere(phase) {
+	ctx.fillStyle = '#140c0a';
+	ctx.fillRect(0, 0, 96, 64);
+	const lightX = 48 + Math.cos(phase) * 20;
+	const lightY = 32 + Math.sin(phase * 0.8) * 12;
+	const grad = ctx.createRadialGradient(lightX, lightY, 2, 48, 32, 30);
+	grad.addColorStop(0, '#faf0d8');
+	grad.addColorStop(0.55, '#8ce068');
+	grad.addColorStop(1, '#140c0a');
+	ctx.fillStyle = grad;
+	ctx.beginPath();
+	ctx.arc(48, 32, 28, 0, Math.PI * 2);
+	ctx.fill();
+}
 
 t.draw(() => {
-	t.background(10, 16, 12);
-	const time = t.frameCount * 0.04;
-	const hasM = Number.isFinite(t.mouse.x) && (t.mouse.x !== 0 || t.mouse.y !== 0);
-	const targetX = hasM ? ((t.mouse.x + t.grid.cols / 2) / t.grid.cols) * cw : cw / 2 + Math.cos(time) * (cw * 0.35);
-	const targetY = hasM
-		? ((t.mouse.y + t.grid.rows / 2) / t.grid.rows) * ch
-		: ch / 2 + Math.sin(time * 1.3) * (ch * 0.35);
-	px += (targetX - px) * 0.15;
-	py += (targetY - py) * 0.15;
-
-	const img = ctx.createImageData(cw, ch),
-		d = img.data;
-	for (let y = 0; y < ch; y++) {
-		for (let x = 0; x < cw; x++) {
-			const d1 = Math.hypot(x - px, y - py),
-				d2 = Math.hypot(x - (cw - px), y - (ch - py));
-			const v = Math.sin(d1 * 0.5 - time * 2) * 0.5 + Math.cos(d2 * 0.4 + time) * 0.5;
-			const p = (y * cw + x) * 4,
-				b = (v + 0.1) / 0.5;
-			if (v > 0.4) {
-				d[p] = 245;
-				d[p + 1] = 255;
-				d[p + 2] = 220;
-			} else if (v > -0.1) {
-				d[p] = Math.round(155 * (1 - b) + 235 * b);
-				d[p + 1] = Math.round(225 * (1 - b) + 190 * b);
-				d[p + 2] = Math.round(95 * (1 - b) + 75 * b);
-			} else {
-				d[p] = 10;
-				d[p + 1] = 16;
-				d[p + 2] = 12;
-			}
-			d[p + 3] = 255;
-		}
-	}
-	ctx.putImageData(img, 0, 0);
-
+	t.background(18, 12, 10);
+	if (state.auto && t.frameCount - state.lastStep >= 130) stepRamp(1, false);
+	paintSphere(t.frameCount * 0.05);
+	sourceTex.characters(RAMPS[state.rampIndex]);
+	const topRow = -Math.floor(t.grid.rows / 2) + 12 + Math.max(0, Math.floor((t.grid.rows - 30) / 2));
 	t.push();
-	t.translate(3, 4);
-	t.image(source, Math.min(t.grid.cols - 10, 42), Math.min(t.grid.rows - 10, 22));
+	t.translate(0, topRow + 6);
+	t.image(sourceTex, 28, 12);
 	t.pop();
+	t.printAlign('left', 'top');
+	t.charColor(250, 238, 215);
+	t.cellColor(18, 12, 10);
+	t.print(`RAMP: "${RAMPS[state.rampIndex]}"`, -10, topRow + 13, { markup: false });
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODESOURCE.CHARACTERS', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LUMINANCE GLYPH RAMP', [140, 210, 255]],
+		['Maps pixel brightness to glyph string.', [140, 160, 190]],
+		[`RAMP ${state.rampIndex + 1}/4: "${RAMPS[state.rampIndex]}"`, [140, 255, 200]],
+		['CLICK/SPACE/ARROWS: SWITCH RAMP', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map((item) => [...item[0]].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(10, 16, 12, 220);
-	const panel = `[fg=#9be15f]TEXTMODESOURCE.CHARACTERS // A5[/fg]
-[fg=#ebbe4b]CELLULAR RIPPLE MATRIX [A5][/fg]
-[fg=#f5ffdc]RAMP [${rampIdx + 1}/4]: "${RAMPS[rampIdx].chars}"[/fg]
-[fg=#9be15f]STYLE: ${RAMPS[rampIdx].name}[/fg]
-[fg=#ebbe4b]SOURCE: characters(chars) ramp[/fg]
-[fg=#f5ffdc]CLICK / KEY: SWITCH RAMP PRESET[/fg]`;
-	t.print(panel, left, top);
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+	rows.forEach((item, index) => {
+		t.charColor(item[1][0], item[1][1], item[1][2]);
+		t.print(item[0], left + 3, top + 3 + index, { markup: false });
+	});
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
+});

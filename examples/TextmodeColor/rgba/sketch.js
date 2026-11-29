@@ -4,95 +4,93 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
 const RAMP = ' .:-=+*#%@';
-const topLayer = t.layers.add({ blendMode: t.BLEND_NORMAL });
-const labelLayer = t.layers.add();
+const discLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+
+function drawLabel(rows) {
+	const [left, top] = [-Math.floor((labelLayer.grid.cols - 1) / 2), -Math.floor(labelLayer.grid.rows / 2)];
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
+	t.printAlign('left', 'top');
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.cellColor(6, 10, 22);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
+	t.pop();
+}
 
 t.draw(() => {
 	t.background(10, 10, 18);
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			if ((x + y) % 3 === 0) {
-				t.push();
-				t.translate(x, y);
-				t.charColor(50, 60, 80);
-				t.char('.');
-				t.point();
-				t.pop();
-			}
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+
+	// A dim diagonal dot grid gives the translucent discs a backdrop.
+	t.charColor(50, 60, 80);
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			if ((x + y) % 3 === 0) t.print('.', x, y);
 		}
 	}
 });
 
-topLayer.draw(() => {
+discLayer.draw(() => {
 	t.clear();
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.03;
-	const d1x = Math.cos(tm) * (hw * 0.3);
-	const d1y = Math.sin(tm) * (hh * 0.3);
-	const d2x = Math.cos(tm + 2.1) * (hw * 0.3);
-	const d2y = Math.sin(tm + 2.1) * (hh * 0.3);
-	const rad = Math.min(hw, hh) * 0.45;
+	const halfWidth = Math.floor(t.grid.cols / 2);
+	const halfHeight = Math.floor(t.grid.rows / 2);
+	const time = t.frameCount * 0.03;
+	const firstX = Math.cos(time) * halfWidth * 0.3;
+	const firstY = Math.sin(time) * halfHeight * 0.3;
+	const secondX = Math.cos(time + 2.1) * halfWidth * 0.3;
+	const secondY = Math.sin(time + 2.1) * halfHeight * 0.3;
+	const radius = Math.min(halfWidth, halfHeight) * 0.45;
 
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const in1 = Math.hypot(x - d1x, y - d1y) < rad;
-			const in2 = Math.hypot(x - d2x, y - d2y) < rad;
-			if (in1 || in2) {
-				const col = t.color(
-					in2 ? 240 : 40,
-					in1 && in2 ? 220 : in1 ? 200 : 180,
-					in1 ? 240 : 40,
-					in1 && in2 ? 220 : 140
-				);
-				const [cr, cg, cb, ca] = col.rgba;
-				const idx = Math.min(RAMP.length - 1, Math.floor((ca / 255) * RAMP.length));
-				t.push();
-				t.translate(x, y);
-				t.charColor(cr, cg, cb, ca);
-				t.cellColor(Math.floor(cr * 0.2), Math.floor(cg * 0.2), Math.floor(cb * 0.2), ca);
-				t.char(RAMP[idx]);
-				t.point();
-				t.pop();
-			}
+	for (let y = -halfHeight; y <= halfHeight; y++) {
+		for (let x = -halfWidth; x <= halfWidth; x++) {
+			const insideFirst = Math.hypot(x - firstX, y - firstY) < radius;
+			const insideSecond = Math.hypot(x - secondX, y - secondY) < radius;
+			if (!insideFirst && !insideSecond) continue;
+
+			// Cyan marks the first disc, amber the second, pale pink the overlap.
+			let discColor;
+			if (insideFirst && insideSecond) discColor = t.color(240, 220, 240, 220);
+			else if (insideFirst) discColor = t.color(40, 200, 240, 140);
+			else discColor = t.color(240, 180, 40, 140);
+
+			const [red, green, blue, alpha] = discColor.rgba;
+			t.charColor(red, green, blue, alpha);
+			t.cellColor(Math.floor(red * 0.2), Math.floor(green * 0.2), Math.floor(blue * 0.2), alpha);
+			t.print(RAMP[Math.min(RAMP.length - 1, Math.floor((alpha / 255) * RAMP.length))], x, y);
 		}
 	}
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	const sampleCol = t.color(40, 200, 240, 140);
-	const [r, g, b, a] = sampleCol.rgba;
-
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODECOLOR.RGBA', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: OVERLAPPING RGBA DISKS', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('Unpacks [r, g, b, a] tuple array.', x, y++);
-	t.print('Composites translucent orbital lenses.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`SAMPLE RGBA: [${r}, ${g}, ${b}, ${a}]`, x, y++);
-	t.pop();
+	const sample = t.color(40, 200, 240, 140);
+	const [red, green, blue, alpha] = sample.rgba;
+	drawLabel([
+		['TEXTMODECOLOR.RGBA', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: READ RGBA AS A TUPLE', [140, 210, 255]],
+		['col.rgba returns four integers.', [140, 160, 190]],
+		['The fourth is alpha, 0-255.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SAMPLE RGBA: ${red}, ${green}, ${blue}, ${alpha}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

@@ -1,84 +1,99 @@
 /**
  * @title Textmodifier.lastKeyPressed
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-const labelLayer = t.layers.add();
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
 
-function drawText(txt, x, y, r = 220, g = 230, b = 255) {
-	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(txt, x, y);
-	t.pop();
+const PIPE_COUNT = 16;
+let trackedKey = null;
+let resonance = 0;
+
+function formatKeyName(rawKey) {
+	if (rawKey === null) return 'NONE';
+	if (rawKey === ' ') return 'SPACE';
+	return rawKey.toUpperCase().slice(0, 12);
 }
 
 t.draw(() => {
-	t.background(4, 18, 22);
-
-	const keyStr = String(t.lastKeyPressed || 'NONE').toUpperCase();
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
-	const tm = t.frameCount * 0.04;
-
-	for (let y = -hh; y <= hh; y += 3) {
-		for (let x = -hw; x <= hw; x += 3) {
-			const wave = (Math.sin(x * 0.1 + tm) + Math.cos(y * 0.1 - tm)) * 0.5;
-			if (wave > 0.5) {
-				t.push();
-				t.translate(x, y);
-				t.charColor(10, 36, 42);
-				t.char(wave > 0.8 ? '#' : '*');
-				t.point();
-				t.pop();
-			}
-		}
+	t.background(12, 13, 20);
+	// Poll t.lastKeyPressed directly; it keeps the latest key name after release.
+	const currentKey = t.lastKeyPressed;
+	if (currentKey !== trackedKey) {
+		trackedKey = currentKey;
+		resonance = 1;
 	}
+	resonance = Math.max(0, resonance - 0.025);
+	const activePipe = currentKey === null ? -1 : (currentKey.charCodeAt(0) * 3 + currentKey.length) % PIPE_COUNT;
+	const energy = currentKey !== null && t.isKeyPressed(currentKey) ? 1 : resonance;
+	const left = -Math.floor(t.grid.cols / 2);
+	const right = left + t.grid.cols - 1;
+	const safeTop = -Math.floor(t.grid.rows / 2) + 11;
+	const baseY = Math.floor((t.grid.rows - 1) / 2) - 3;
+	const maxHeight = Math.max(5, baseY - safeTop);
 
-	const pedW = 16,
-		pedH = 7;
-	const px = -Math.floor(pedW / 2),
-		py = -Math.floor(pedH / 2);
-
-	for (let cy = 0; cy < pedH; cy++) {
-		for (let cx = 0; cx < pedW; cx++) {
-			const isBorder = cx === 0 || cx === pedW - 1 || cy === 0 || cy === pedH - 1;
-			t.push();
-			t.translate(px + cx, py + cy);
-			t.cellColor(10, 36, 45);
-			if (isBorder) {
-				t.charColor(0, 229, 255);
-				const isCorner = (cy === 0 || cy === pedH - 1) && (cx === 0 || cx === pedW - 1);
-				t.char(isCorner ? '+' : cy === 0 || cy === pedH - 1 ? '=' : '|');
-			} else {
-				t.char(' ');
-			}
-			t.point();
-			t.pop();
-		}
-	}
-
-	t.push();
 	t.printAlign('center', 'middle');
-	t.charColor(255, 183, 0);
-	t.print(keyStr.slice(0, 12), 0, 0);
-	t.pop();
+	for (let i = 0; i < PIPE_COUNT; i++) {
+		const pipeX = Math.round(left + 3 + (i / (PIPE_COUNT - 1)) * (t.grid.cols - 7));
+		const pipeTop = baseY - Math.max(4, Math.round(maxHeight * (0.45 + 0.55 * (Math.abs(i - 7.5) / 7.5))));
+		const isLit = i === activePipe && energy > 0.05;
+		for (let y = pipeTop; y <= baseY; y++) {
+			const wave = Math.sin(t.secs * 2.5 + i * 0.5 - y * 0.35);
+			let glyph = '|';
+			if (y === pipeTop) glyph = '^';
+			else if (y === baseY - 1) glyph = '=';
+			else if (isLit && wave > 0.15) glyph = '*';
+			t.cellColor(isLit ? 16 : 22, isLit ? 46 : 24, isLit ? 64 : 36);
+			const shade = Math.round(125 + wave * 28);
+			t.charColor(isLit ? 95 : shade, isLit ? 235 : shade + 12, isLit ? 255 : shade + 40);
+			t.print(glyph, pipeX, y);
+		}
+	}
+
+	t.cellColor(28, 24, 34);
+	t.charColor(185, 150, 85);
+	t.print('='.repeat(Math.max(4, t.grid.cols - 4)), 0, baseY + 1);
+	t.cellColor(38, 28, 48);
+	t.charColor(255, 220, 120);
+	t.print(` [ ${formatKeyName(currentKey)} ] `, 0, baseY + 1, { markup: false });
+
+	t.cellColor(12, 13, 20);
+	t.charColor(energy > 0.1 ? 95 : 75, energy > 0.1 ? 235 : 130, energy > 0.1 ? 255 : 185);
+	for (let x = left + 2; x <= right - 2; x++) {
+		const ripple = Math.sin(x * 0.35 - t.secs * 4) + energy * Math.cos(x * 0.5 + t.secs * 9);
+		let glyph = '-';
+		if (ripple > 0.55) glyph = '^';
+		else if (ripple > -0.2) glyph = '~';
+		t.print(glyph, x, baseY + 2);
+	}
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODIFIER.LASTKEYPRESSED', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: LATEST KEY-DOWN MEMORY', [140, 210, 255]],
+		['Remembers Shift, Arrows, or letters.', [140, 160, 190]],
+		[`LAST KEY: ${formatKeyName(t.lastKeyPressed)}`, [140, 255, 200]],
+		['PRESS ANY KEY TO SOUND A PIPE', [255, 200, 80]],
+	];
+	const width = Math.max(...rows.map(([text]) => text.length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2),
-		top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	const keyStr = String(t.lastKeyPressed || 'NONE');
-
-	drawText('TEXTMODIFIER.LASTKEYPRESSED', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: PERSISTENT LAST KEY STATE', x, y++, 100, 220, 255);
-	drawText('Reads last pressed key property.', x, y++, 140, 160, 190);
-	drawText('Persists until next key is pressed.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('MEMORY VAULT KEY: ' + keyStr, x, y++, 140, 255, 180);
+	t.printAlign('left', 'top');
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
+	t.resetMatrix();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	t.fontSize(getFontSize());
+	labelLayer.fontSize(getFontSize());
+});

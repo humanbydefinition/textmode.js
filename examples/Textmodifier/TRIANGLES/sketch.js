@@ -4,55 +4,86 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const mode = t.TRIANGLES;
-const modeName = 'TRIANGLES';
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+const SHARD_GLYPHS = ['^', '*', '#', '+', '%', '&'];
+
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
 t.draw(() => {
-	const time = t.frameCount * 0.035;
-	t.background(8, 8, 20);
-	t.beginShape(mode);
-	for (let i = 0; i < 18; i++) {
-		const a = i * 20 + t.frameCount;
-		const cx = Math.cos(a) * (5 + (i % 3) * 4);
-		const cy = Math.sin(a) * (5 + (i % 4) * 2);
-		const size = 2 + Math.sin(time + i) * 0.8;
-		t.char(i % 2 ? '^' : '#');
-		t.charColor(250, 110 + i * 6, 150 + i * 3);
-		t.cellColor(40 + i * 4, 10, 25);
-		t.vertex(cx + Math.cos(a) * size, cy + Math.sin(a) * size);
-		t.vertex(cx + Math.cos(a + 120) * size, cy + Math.sin(a + 120) * size);
-		t.vertex(cx + Math.cos(a + 240) * size, cy + Math.sin(a + 240) * size);
+	const time = t.frameCount * 0.03;
+	const ringRadiusX = Math.min(16, ((t.grid.cols - 6) / 2) * 0.78);
+	const ringRadiusY = Math.min(12, Math.max(4, (t.grid.rows - 14) / 2) * 0.88);
+	const shardCount = SHARD_GLYPHS.length;
+	const spread = 0.24;
+
+	t.background(5, 14, 18);
+
+	t.push();
+	// Keep the ring of shards below the label panel.
+	t.translate(0, 5);
+
+	// TRIANGLES fills each group of three vertices as its own triangle.
+	t.beginShape(t.TRIANGLES);
+	for (let i = 0; i < shardCount; i++) {
+		const angle = (i * Math.PI) / 3 + time * 0.45;
+		const pulse = 0.65 + 0.35 * Math.sin(time * 1.8 + i * 0.5);
+		const innerRadius = 0.28 + 0.14 * pulse;
+		const outerRadius = 0.72 + 0.26 * pulse;
+
+		t.char(SHARD_GLYPHS[i]);
+		t.charColor(120 + i * 22, 240 - i * 16, 200 + (i % 2) * 50);
+		t.cellColor(14 + i * 6, 38 + (i % 3) * 14, 54 + i * 10);
+		t.vertex(Math.cos(angle) * ringRadiusX * innerRadius, Math.sin(angle) * ringRadiusY * innerRadius);
+		t.vertex(
+			Math.cos(angle - spread) * ringRadiusX * outerRadius,
+			Math.sin(angle - spread) * ringRadiusY * outerRadius
+		);
+		t.vertex(
+			Math.cos(angle + spread) * ringRadiusX * outerRadius,
+			Math.sin(angle + spread) * ringRadiusY * outerRadius
+		);
 	}
 	t.endShape();
+	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.TRIANGLES', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: INDEPENDENT FACETS', x, y++, 100, 220, 255);
-	drawText('Every three vertices fill.', x, y++, 140, 160, 190);
-	drawText('Each triangle stands alone.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`MODE: ${modeName}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.TRIANGLES', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: INDEPENDENT TRIANGLES', [140, 210, 255]],
+		['Every three vertices fill one', [140, 160, 190]],
+		['triangle, separate from the rest.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		['MODE: t.TRIANGLES', [140, 255, 200]],
+		['SHARDS: 6 INDEPENDENT TRIANGLES', [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const fontSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(fontSize);
+	for (const layer of t.layers.all) layer.fontSize(fontSize);
 });

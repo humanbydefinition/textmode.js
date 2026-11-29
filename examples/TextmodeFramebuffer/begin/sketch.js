@@ -1,90 +1,98 @@
 /**
  * @title TextmodeFramebuffer.begin
- * @author codex
- * @description Redirects rendering pipeline into an offscreen framebuffer for multi-instance orbital compositing.
  */
-const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: 16 });
-
-const labelLayer = t.layers.add({ fontSize: 16 });
-const fb = t.createFramebuffer({ width: 14, height: 14 }),
-	RAMP = ' .:+*oO@';
-let tx = 0,
-	ty = 0;
-
+const DOME_W = 16;
+const DOME_H = 12;
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
+const DOMES = [
+	{ name: 'SOLAR DOME', bg: [12, 28, 22], rim: [52, 165, 98], ink: [125, 235, 145], glow: [255, 225, 105] },
+	{ name: 'LUNAR DOME', bg: [10, 18, 40], rim: [56, 138, 215], ink: [130, 215, 255], glow: [170, 250, 255] },
+];
+const buffers = DOMES.map(() => t.createFramebuffer({ width: DOME_W, height: DOME_H }));
+const snap = (val, size, gridSize) => Math.round(val) + ((gridSize + size) % 2) * 0.5;
+let activeDome = 0;
+function drawTerrarium(index, secs) {
+	const dome = DOMES[index];
+	const sway = Math.round(Math.sin(secs * 1.8) * 1.4);
+	// Calling begin() routes all subsequent draw calls into this framebuffer.
+	buffers[index].begin();
+	t.char(' ');
+	t.charColor(255);
+	t.cellColor(...dome.bg);
+	t.rect(DOME_W, DOME_H);
+	t.printAlign('center', 'middle');
+	t.charColor(...dome.ink);
+	t.print(index === 0 ? '\\|/@\\|/' : '/\\*//*\\', sway, 1);
+	t.print('|', Math.round(sway * 0.5), 2);
+	t.charColor(...dome.glow);
+	t.print(index === 0 ? '(*)' : '<@>', sway, 0);
+	for (let i = 0; i < 6; i++) {
+		const a = secs * (1.2 + i * 0.25) + i * 1.1;
+		t.print(i % 2 === 0 ? '*' : '.', Math.round(Math.cos(a) * 6), Math.round(-2.6 + Math.sin(a * 1.3) * 1.9));
+	}
+	t.cellColor(dome.bg[0] + 12, dome.bg[1] + 28, dome.bg[2] + 22);
+	t.charColor(...dome.ink);
+	t.print('  /\\  /||\\  /\\  ', 0.5, 3);
+	t.print('~~~~~~~~~~~~~~~~', 0.5, 4);
+	t.print('..::..::..::..::', 0.5, 5);
+	buffers[index].end();
+}
+const toggleDome = () => (activeDome = 1 - activeDome);
+t.setup(() => DOMES.forEach((_, i) => drawTerrarium(i, i === 0 ? 0.4 : 1.9)));
+t.mouseClicked(toggleDome);
+t.keyPressed((e) => (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') && toggleDome());
 t.draw(() => {
-	const time = t.frameCount * 0.04;
-	const hw = Math.floor(t.grid.cols / 2),
-		hh = Math.floor(t.grid.rows / 2);
-	// 1. Offscreen pass: render polar orbital core into framebuffer
-	fb.begin();
-	t.clear();
-	t.background(12, 6, 22);
-	for (let r = 1; r <= 5; r += 2) {
-		const count = r * 5;
-		for (let i = 0; i < count; i++) {
-			const a = (i / count) * Math.PI * 2 + time * (r % 2 ? 1 : -1);
-			const px = Math.round(Math.cos(a) * r),
-				py = Math.round(Math.sin(a) * (r * 0.65));
-			t.charColor(r === 1 ? 255 : 245, r === 1 ? 225 : 75, r === 1 ? 250 : 200);
-			t.print(RAMP[(i + Math.floor(time * 3)) % RAMP.length], px, py);
-		}
-	}
-	t.charColor(255, 225, 250);
-	t.cellColor(245, 75, 200, 200);
-	t.print('@', 0, 0);
-	fb.end();
-
-	// 2. Cursor attractor / idle Lissajous sweep
-	const hasM = Number.isFinite(t.mouse.x) && (t.mouse.x !== 0 || t.mouse.y !== 0);
-	const destX = hasM ? t.mouse.x : Math.sin(time * 0.8) * Math.min(20, hw * 0.45);
-	const destY = hasM ? t.mouse.y : Math.sin(time * 1.3) * Math.min(10, hh * 0.35);
-	tx += (destX - tx) * 0.12;
-	ty += (destY - ty) * 0.12;
-	const atX = Math.round(tx),
-		atY = Math.round(ty);
-
-	// 3. Main canvas pass: background grid and orbital blits
-	t.clear();
-	t.background(12, 6, 22);
-	t.charColor(75, 200, 255, 45);
-	for (let y = -hh + 3; y <= hh - 3; y += 4) {
-		for (let x = -hw + 3; x <= hw - 3; x += 6) t.print('.', x, y);
-	}
-	t.charColor(255, 225, 250);
-	t.print('O', atX, atY);
-
-	for (let i = 0; i < 4; i++) {
-		const angle = time * 0.6 + i * (Math.PI / 2);
-		const dist = 14 + Math.sin(time * 1.5 + i) * 3;
-		const ox = Math.round(atX + Math.cos(angle) * dist * 1.3),
-			oy = Math.round(atY + Math.sin(angle) * dist * 0.7);
-		t.char('-');
-		t.charColor(75, 200, 255, 90);
-		t.line(atX, atY, ox, oy);
-		t.push();
-		t.translate(ox, oy);
-		t.image(fb);
-		t.pop();
-	}
-});
-
-labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	t.push();
+	// Only the active framebuffer calls begin(); the other preserves its last frame.
+	drawTerrarium(activeDome, t.secs);
+	t.background(8, 11, 20);
+	const cy = Math.min(6, Math.max(4, Math.floor(t.grid.rows * 0.1)));
+	const offsetX = Math.min(13, Math.floor((t.grid.cols - DOME_W - 4) / 2));
+	t.printAlign('center', 'middle');
+	DOMES.forEach((dome, idx) => {
+		const live = idx === activeDome;
+		const x = idx === 0 ? -offsetX : offsetX;
+		t.char(' ');
+		t.cellColor(...(live ? dome.rim : [30, 38, 54]));
+		t.translate(snap(x, DOME_W, t.grid.cols), snap(cy, DOME_H, t.grid.rows));
+		t.rect(DOME_W + 2, DOME_H + 2);
+		t.image(buffers[idx], DOME_W, DOME_H);
+		t.resetMatrix();
+		t.cellColor(8, 11, 20);
+		t.charColor(...(live ? [140, 255, 200] : [115, 135, 165]));
+		t.print(live ? `[ ${dome.name} ]` : dome.name, x, cy - 8, { markup: false });
+		t.charColor(...(live ? [255, 210, 90] : [95, 115, 145]));
+		t.print(live ? 'ACTIVE: BEGIN()' : 'HELD SNAPSHOT', x, cy + 8, { markup: false });
+	});
+	t.charColor(255, 210, 90);
+	t.print(activeDome === 0 ? '<<==' : '==>>', 0, cy, { markup: false });
 	t.printAlign('left', 'top');
-	t.cellColor(12, 6, 22, 220);
-	const panel = `[fg=#f54bc8]TEXTMODEFRAMEBUFFER.BEGIN[/fg]
-[fg=#4bc8ff]--------------------------------[/fg]
-[fg=#ffe1fa]OFFSCREEN ORBITAL COMPOSITING[/fg]
-[fg=#4bc8ff]fb.begin()  -> Render orbital core[/fg]
-[fg=#4bc8ff]fb.end()    -> Restore main target[/fg]
-[fg=#4bc8ff]t.image(fb) -> Blit 4 satellites[/fg]
-[fg=#f54bc8]ATTRACTOR: [${Math.round(tx)}, ${Math.round(ty)}][/fg]
-[fg=#f54bc8]MOUSE: ATTRACT | IDLE: LISSAJOUS[/fg]`;
-	t.print(panel, left, top);
-	t.pop();
 });
-
-t.windowResized(() => t.resizeCanvas(window.innerWidth, window.innerHeight));
+labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.BEGIN', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: DUAL TERRARIUM DRAW ROUTER', [140, 210, 255]],
+		['begin() directs drawing to one buffer.', [140, 160, 190]],
+		[`TARGET: ${DOMES[activeDome].name} (${activeDome === 0 ? 'LEFT' : 'RIGHT'})`, [140, 255, 200]],
+		['CLICK, SPACE OR ARROWS: SWITCH TARGET', [255, 200, 80]],
+	];
+	t.clear();
+	t.printAlign('left', 'top');
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 21, top + 5.5);
+	t.rect(41, 8);
+	t.resetMatrix();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
+});
+t.windowResized(() => {
+	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	for (const target of [t, ...t.layers.all]) target.fontSize(getFontSize());
+});

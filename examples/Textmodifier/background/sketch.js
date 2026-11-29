@@ -4,49 +4,80 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
 });
 
-const labelLayer = t.layers.add();
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
 
-let r = 0;
-let g = 0;
-let b = 0;
+let rgb = '0,0,0';
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
+function cell(x, y, color, w = 1, h = 1) {
 	t.push();
-	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.translate(x, y);
+	t.char(' ');
+	t.cellColor(color[0], color[1], color[2]);
+	t.rect(w, h);
 	t.pop();
 }
 
+function drawLabel(lines) {
+	const { cols, rows } = labelLayer.grid;
+	const [left, top] = [-Math.floor((cols - 1) / 2), -Math.floor(rows / 2)];
+	const width = Math.max(...lines.map(([text]) => [...text].length)) + 2;
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + (width + 3) / 2, top + (lines.length + 5) / 2);
+	t.rect(width, lines.length + 2);
+	t.pop();
+	t.printAlign('left', 'top');
+	lines.forEach(([text, color], i) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + i);
+	});
+}
+
 t.draw(() => {
-	const time = t.frameCount * 0.03;
-	r = Math.round(40 + 30 * Math.sin(time));
-	g = Math.round(30 + 30 * Math.sin(time + 2));
-	b = Math.round(60 + 40 * Math.sin(time + 4));
+	const { cols, rows } = t.grid;
+	const [left, top] = [-Math.floor(cols / 2), -Math.floor(rows / 2)];
+	const cycle = 0.5 + 0.5 * Math.sin(t.secs * 0.3);
+	const r = Math.round(22 + 205 * cycle);
+	const g = Math.round(28 + 92 * cycle);
+	const b = Math.round(104 - 42 * cycle);
+	rgb = `${r},${g},${b}`;
 	t.background(r, g, b);
-	t.char('#');
-	t.charColor(240, 245, 255);
-	t.rect(12, 5);
+
+	const horizon = Math.round(rows * 0.62);
+	const sunR = Math.max(2, Math.round(rows * 0.09));
+	const sunX = left + Math.round(cols * 0.68);
+	const sunY = top + horizon - 1 - Math.round(sunR * 0.4);
+	for (let dy = -sunR; dy <= sunR; dy++) {
+		const w = 2 * Math.floor(Math.sqrt(sunR * sunR - dy * dy)) + 1;
+		cell(sunX, sunY + dy, [255, 214, 138], w, 1);
+	}
+	for (let x = 0; x < cols; x++) {
+		const back = horizon + Math.round(3 * Math.sin(x * 0.08 + 0.4));
+		const front = horizon + Math.round(7 + 4 * Math.sin(x * 0.05 + 2.2));
+		cell(left + x, top + back + (rows - back) / 2, [62, 36, 48], 1, rows - back);
+		cell(left + x, top + front + (rows - front) / 2, [30, 17, 26], 1, rows - front);
+	}
 });
 
 labelLayer.draw(() => {
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.BACKGROUND', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: CANVAS COLOR', x, y++, 100, 220, 255);
-	drawText('Sets and reads scene backdrop.', x, y++, 140, 160, 190);
-	drawText('RGB values animate softly.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText(`RGB: ${r},${g},${b}`, x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.BACKGROUND', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: RGB CANVAS BACKDROP', [140, 210, 255]],
+		['Three numbers fill the whole canvas.', [140, 160, 190]],
+		['The dusk sky cycles day and night.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`RGB: ${rgb}`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

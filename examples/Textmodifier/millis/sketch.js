@@ -4,62 +4,92 @@
 const t = textmode.create({
 	width: window.innerWidth,
 	height: window.innerHeight,
-	fontSize: 16,
+	fontSize: window.innerWidth < 700 ? 8 : 16,
+});
+const labelLayer = t.layers.add({ fontSize: window.innerWidth < 700 ? 8 : 16 });
+
+const drumDefs = [
+	{ name: 'SECONDS', period: 10000, offsetY: -4 },
+	{ name: '100 MS ', period: 1000, offsetY: 0 },
+	{ name: '10 MS  ', period: 100, offsetY: 4 },
+];
+let laps = [];
+
+t.mouseClicked(() => {
+	laps.push(t.millis);
+	if (laps.length > 4) laps.shift();
+});
+t.keyPressed((event) => {
+	if (event.key === ' ' || event.key === 'ArrowRight') {
+		laps.push(t.millis);
+		if (laps.length > 4) laps.shift();
+	}
+	if (event.key === 'ArrowLeft') laps = [];
 });
 
-const labelLayer = t.layers.add();
+function drawBox(x, y, width, height) {
+	t.push();
+	t.translate(x, y);
+	t.rect(width, height);
+	t.pop();
+}
 
 t.draw(() => {
-	t.background(10, 16, 32);
-	const ms = t.millis;
-	const hw = Math.floor(t.grid.cols / 2);
-	const hh = Math.floor(t.grid.rows / 2);
-	const waveRamp = '~=*#@';
+	t.background(10, 15, 31);
+	const stageY = Math.max(-Math.floor(t.grid.rows / 2) + 20, 5);
+	const nowMs = t.millis;
 
-	for (let y = -hh; y <= hh; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const dist1 = Math.hypot(x - Math.sin(ms * 0.001) * 10, y);
-			const dist2 = Math.hypot(x + Math.sin(ms * 0.001) * 10, y);
-			const wave = (Math.sin(dist1 * 0.3 - ms * 0.005) + Math.cos(dist2 * 0.3 - ms * 0.005)) * 0.5 + 0.5;
+	// Chronometer cobalt housing framing 3 mechanical odometer drums below top + 11.
+	t.char(' ');
+	t.cellColor(16, 24, 50);
+	drawBox(0, stageY, 38, 13);
+	t.printAlign('left', 'middle');
+	t.cellColor(16, 24, 50);
 
-			const idx = Math.min(waveRamp.length - 1, Math.floor(wave * waveRamp.length));
-
-			t.push();
-			t.translate(x, y);
-			t.charColor(Math.floor(40 + wave * 215), Math.floor(200 - wave * 70), Math.floor(220 + wave * 35));
-			t.cellColor(10, 18, 38);
-			t.char(waveRamp[idx]);
-			t.point();
-			t.pop();
+	for (const drum of drumDefs) {
+		const rowY = stageY + drum.offsetY;
+		t.charColor(125, 165, 220);
+		t.print(drum.name, -17, rowY, { markup: false });
+		t.charColor(55, 85, 145);
+		t.print('[........................]', -9, rowY, { markup: false });
+		t.charColor(196, 155, 255);
+		for (const lapMs of laps) {
+			const lapCol = -8 + Math.round(((lapMs % drum.period) / drum.period) * 23);
+			t.print('!', lapCol, rowY, { markup: false });
 		}
+		const pipCol = -8 + Math.round(((nowMs % drum.period) / drum.period) * 23);
+		t.charColor(110, 231, 255);
+		t.print('#', pipCol, rowY, { markup: false });
 	}
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODIFIER.MILLIS', 120, 240, 180],
+		['------------------------------------', 70, 100, 140],
+		['CONCEPT: ELAPSED MS CHRONOMETER', 140, 210, 255],
+		['Drums sweep by 10ms, 100ms, and 10s.', 140, 160, 190],
+		['------------------------------------', 70, 100, 140],
+		[`MILLIS: ${Math.floor(t.millis)}  LAPS: ${laps.length}`, 140, 255, 200],
+		['CLICK / SPACE / RIGHT: LAP  LEFT: CLR', 255, 200, 80],
+	];
+	const boxW = Math.max(...rows.map((row) => row[0].length)) + 2;
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-
-	t.push();
 	t.printAlign('left', 'top');
-	t.charColor(120, 240, 180);
-	t.print('TEXTMODIFIER.MILLIS', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 210, 255);
-	t.print('CONCEPT: HIGH-PRECISION MILLISECOND SYNTH', x, y++);
-	t.charColor(140, 160, 190);
-	t.print('millis returns high-res elapsed ms.', x, y++);
-	t.print('Standing wave phase computed live.', x, y++);
-	t.charColor(70, 100, 140);
-	t.print('------------------------------------', x, y++);
-	t.charColor(140, 255, 200);
-	t.print(`ELAPSED: ${t.millis.toFixed(1)} MS`, x, y++);
-	t.pop();
+	t.char(' ');
+	t.cellColor(6, 10, 22);
+	drawBox(left + 1.5 + boxW / 2, top + 2 + (rows.length + 1) / 2, boxW, rows.length + 2);
+	rows.forEach((row, index) => {
+		t.charColor(row[1], row[2], row[3]);
+		t.print(row[0], left + 3, top + 3 + index, { markup: false });
+	});
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(size);
+	for (const layer of t.layers.all) layer.fontSize(size);
 });

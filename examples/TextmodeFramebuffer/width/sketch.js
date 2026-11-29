@@ -1,94 +1,99 @@
 /**
  * @title TextmodeFramebuffer.width
- * @author codex
- * @description Demonstrates reading and adapting to offscreen framebuffer width in grid cell columns.
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
+const WIDTHS = [12, 20, 28, 36];
+const DECK_H = 5;
+const getFontSize = () => (window.innerWidth < 700 ? 8 : 16);
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize: getFontSize() });
+const labelLayer = t.layers.add({ fontSize: getFontSize() });
+const safeWidth = (target) => Math.min(target, Math.max(12, (t.grid ? t.grid.cols : 48) - 8));
+let widthIndex = 2;
+const fb = t.createFramebuffer({ width: WIDTHS[widthIndex], height: DECK_H });
+
+const stepWidth = (delta) => {
+	widthIndex = (widthIndex + delta + WIDTHS.length) % WIDTHS.length;
+};
+const put = (text, x, y, fg, bg) => {
+	t.charColor(...fg);
+	t.cellColor(...bg);
+	t.print(text, x, y);
+};
+t.mouseClicked(() => stepWidth(1));
+t.keyPressed((e) => {
+	if (e.key === ' ' || e.key === 'ArrowRight') stepWidth(1);
+	else if (e.key === 'ArrowLeft') stepWidth(-1);
 });
 
-const labelLayer = t.layers.add({ fontSize: 16 });
-let targetW = 28,
-	userTimer = 0;
-const fb = t.createFramebuffer({ width: targetW, height: 12 });
-
-const setTarget = (fn) => {
-	const maxW = Math.min(48, Math.max(16, Math.floor(t.grid.cols * 0.72)));
-	targetW = Math.max(12, Math.min(maxW, fn(maxW)));
-	userTimer = 180;
-};
-t.mouseScrolled((e) => setTarget(() => targetW - Math.sign(e.delta.y) * 2));
-t.mouseClicked(() => setTarget((max) => (targetW >= max - 2 ? 14 : targetW + 4)));
-
 t.draw(() => {
-	t.background(8, 22, 46);
-	const time = t.frameCount * 0.04;
-	if (userTimer > 0) userTimer--;
-	else {
-		const maxW = Math.min(44, Math.max(16, Math.floor(t.grid.cols * 0.7)));
-		targetW = Math.round(14 + (Math.sin(time) * 0.5 + 0.5) * (maxW - 14));
-	}
-	if (fb.width !== targetW) fb.resize(targetW, 12);
-
-	const w = fb.width,
-		hw = Math.floor(w / 2),
-		hh = Math.floor(fb.height / 2);
+	const targetW = safeWidth(WIDTHS[widthIndex]);
+	if (fb.width !== targetW) fb.resize(targetW, DECK_H);
+	const leftX = -fb.width / 2 + 0.5;
+	const topY = -DECK_H / 2 + 0.5;
+	const truss = '/\\'.repeat(Math.ceil(fb.width / 2)).slice(0, fb.width);
 	fb.begin();
-	t.clear();
-	t.background(8, 22, 46);
-	const sweep = Math.floor(Math.sin(time * 1.8) * (hw - 1));
-	for (let y = -hh + 1; y <= hh - 1; y++) {
-		for (let x = -hw; x <= hw; x++) {
-			const isBay = (x + hw) % 4 === 0,
-				isFlange = y === -hh + 1 || y === hh - 1;
-			const lit = Math.abs(x - sweep) <= 1;
-			t.push();
-			t.translate(x, y);
-			t.charColor(lit ? 240 : isBay ? 120 : 55, lit ? 248 : isBay ? 195 : 115, lit ? 255 : isBay ? 255 : 195);
-			t.char(isFlange ? '#' : isBay ? (lit ? '*' : '+') : (x + y) % 2 === 0 ? 'x' : '.');
-			t.point();
-			t.pop();
-		}
-	}
+	t.background(20, 26, 44);
+	t.printAlign('left', 'top');
+	for (const ry of [0, 4]) put('='.repeat(fb.width), leftX, topY + ry, [255, 200, 80], [46, 36, 20]);
+	for (const ry of [1, 3]) put(truss, leftX, topY + ry, [205, 165, 95], [24, 30, 48]);
+	put('.'.repeat(fb.width), leftX, topY + 2, [85, 105, 140], [18, 22, 36]);
+	put('==>', leftX + ((t.secs * 9) % (fb.width + 6)) - 3, topY + 2, [95, 235, 255], [22, 62, 82]);
 	fb.end();
 
-	t.image(fb);
+	t.background(12, 16, 28);
+	const bridgeY = Math.floor((-Math.floor(t.grid.rows / 2) + 11 + Math.floor(t.grid.rows / 2) - 3) / 2);
+	t.printAlign('left', 'top');
+	for (let r = 0; r < 3; r++) {
+		const wave = (Math.sin(t.secs * 2.5 + r) > 0 ? '~ ' : ' ~').repeat(Math.ceil(t.grid.cols / 2));
+		put(wave, -t.grid.cols / 2 + 0.5, bridgeY + 4 + r, [55, 135, 185], [12, 22, 38]);
+	}
+	t.translate(0, bridgeY);
+	t.image(fb, fb.width, DECK_H);
+	t.resetMatrix();
 
-	const dimY = -hh - 2;
-	t.push();
+	const spanLeft = -fb.width / 2 + 0.5;
+	for (let r = -1; r < DECK_H + 2; r++) {
+		put('|H|', spanLeft - 3, bridgeY - 2 + r, [175, 190, 215], [26, 32, 48]);
+		put('|H|', spanLeft + fb.width, bridgeY - 2 + r, [175, 190, 215], [26, 32, 48]);
+	}
+	let ticks = '';
+	let nums = '';
+	for (let c = 0; c < fb.width; c++) {
+		ticks += c === 0 || c === fb.width - 1 || c % 4 === 0 ? '|' : '.';
+		nums += c % 4 === 0 ? String(c % 10) : ' ';
+	}
+	put(`${ticks}\n${nums}`, spanLeft, bridgeY + 3, [255, 200, 80], [12, 16, 28]);
 	t.printAlign('center', 'middle');
-	t.charColor(120, 195, 255);
-	t.cellColor(8, 22, 46, 220);
-	t.print('+' + '-'.repeat(Math.max(0, w - 2)) + '+', 0, dimY);
-	t.charColor(240, 248, 255);
-	t.print(` WIDTH: ${w} COLS `, 0, dimY);
-	t.charColor(55, 115, 195);
-	t.print(`SPAN [-${hw}..+${hw}]`, 0, hh + 2);
-	t.pop();
+	put(`<-- ${fb.width} COLS -->`, 0, bridgeY - 4, [95, 235, 255], [12, 16, 28]);
 });
 
 labelLayer.draw(() => {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const rows = [
+		['TEXTMODEFRAMEBUFFER.WIDTH', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: TELESCOPING DRAWBRIDGE', [140, 210, 255]],
+		['width gives offscreen span in cols.', [140, 160, 190]],
+		[`FB.WIDTH: ${fb.width} COLS (HEIGHT ${fb.height})`, [140, 255, 200]],
+		['CLICK/SPACE/ARROWS: STEP SPAN', [255, 200, 80]],
+	];
 	t.clear();
-	const left = -Math.floor(t.grid.cols / 2) + 2;
-	const top = -Math.floor(t.grid.rows / 2) + 2;
-	let y = top;
-	t.push();
 	t.printAlign('left', 'top');
-	t.cellColor(8, 22, 46, 220);
-	t.charColor(240, 248, 255);
-	t.print('TEXTMODEFRAMEBUFFER.WIDTH', left, y++);
-	t.charColor(55, 115, 195);
-	t.print('------------------------------------', left, y++);
-	t.charColor(120, 195, 255);
-	t.print(`FB COLS   : ${fb.width} CELLS`, left, y++);
-	t.print(`FB PIXELS : ${fb.width * 16} PX`, left, y++);
-	t.charColor(55, 115, 195);
-	t.print('WHEEL/CLICK: SCRUB | IDLE: PULSE', left, y++);
-	t.pop();
+	t.cellColor(6, 10, 22);
+	t.char(' ');
+	t.translate(left + 20.5, top + 5.5);
+	t.rect(38, 8);
+	t.resetMatrix();
+	rows.forEach(([text, color], i) => {
+		t.charColor(...color);
+		t.print(text, left + 3, top + 3 + i, { markup: false });
+	});
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const size = getFontSize();
+	t.fontSize(size);
+	labelLayer.fontSize(size);
+	fb.resize(safeWidth(WIDTHS[widthIndex]), DECK_H);
 });

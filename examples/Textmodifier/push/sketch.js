@@ -1,54 +1,85 @@
 /**
  * @title Textmodifier.push
  */
-const t = textmode.create({
-	width: window.innerWidth,
-	height: window.innerHeight,
-	fontSize: 16,
-});
+const fontSize = window.innerWidth < 700 ? 8 : 16;
+const t = textmode.create({ width: window.innerWidth, height: window.innerHeight, fontSize });
+const labelLayer = t.layers.add({ fontSize });
 
-const labelLayer = t.layers.add();
+const BRANCH_COUNT = 6;
+const SUB_BRANCHES = 2;
+const NODE_COUNT = BRANCH_COUNT * (1 + SUB_BRANCHES);
 
-function drawText(text, x, y, r = 220, g = 230, b = 255) {
-	t.push();
+function drawLabel(rows) {
+	const left = -Math.floor((labelLayer.grid.cols - 1) / 2);
+	const top = -Math.floor(labelLayer.grid.rows / 2);
+	const width = Math.max(...rows.map(([text]) => [...text].length)) + 2;
+
+	t.clear();
 	t.printAlign('left', 'top');
-	t.charColor(r, g, b);
-	t.print(text, x, y);
+	t.cellColor(6, 10, 22);
+	t.push();
+	t.translate(left + 2 + (width - 1) / 2, top + 2 + (rows.length + 1) / 2);
+	t.rect(width, rows.length + 2);
 	t.pop();
+
+	rows.forEach(([text, color], rowIndex) => {
+		t.charColor(color[0], color[1], color[2]);
+		t.print(text, left + 3, top + 3 + rowIndex);
+	});
 }
 
+let swayDegrees = 0;
+
 t.draw(() => {
-	t.background(6, 10, 22);
-	const time = t.frameCount * 0.03;
-	for (let i = 0; i < 5; i++) {
+	t.background(6, 12, 20);
+	const time = t.frameCount * 0.035;
+	swayDegrees = Math.sin(time * 2) * 15;
+
+	t.push();
+	t.translate(6, 0);
+	for (let branch = 0; branch < BRANCH_COUNT; branch++) {
+		// push() saves the mandala centre for this branch frame.
 		t.push();
-		t.rotateZ(time * 20 + i * 72);
-		t.translate(8 + i, 0);
-		t.char('*');
-		t.charColor(120 + i * 20, 220, 255 - i * 20);
-		t.point();
-		t.pop();
+		t.rotateZ((branch * 60 + time * 15) % 360);
+
+		t.charColor(52, 211, 153);
+		t.char('|');
+		t.line(0, 0, 0, 7);
+
+		t.translate(0, 7);
+		for (let side = -1; side <= 1; side += 2) {
+			// push() saves the arm tip before this sub-branch tilts.
+			t.push();
+			t.rotateZ(side * (30 + swayDegrees));
+			t.charColor(250, 204, 21);
+			t.char('-');
+			t.line(0, 0, 0, 5);
+			t.charColor(244, 63, 94);
+			t.print('*', 0, 5);
+			t.pop(); // pop() restores the arm tip for the other side.
+		}
+
+		t.pop(); // pop() restores the centre for the next branch.
 	}
-	t.charColor(255, 210, 120);
-	t.char('+');
-	t.point();
+	t.pop();
 });
 
 labelLayer.draw(() => {
-	t.clear();
-	const left = -Math.floor(t.grid.cols / 2);
-	const top = -Math.floor(t.grid.rows / 2);
-	let y = top + 3;
-	const x = left + 3;
-	drawText('TEXTMODIFIER.PUSH', x, y++, 100, 255, 140);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('CONCEPT: SAVE STATE', x, y++, 100, 220, 255);
-	drawText('push() stores transform state.', x, y++, 140, 160, 190);
-	drawText('Each spoke restores cleanly.', x, y++, 140, 160, 190);
-	drawText('------------------------------------', x, y++, 80, 100, 150);
-	drawText('API: t.push()', x, y++, 140, 255, 180);
+	drawLabel([
+		['TEXTMODIFIER.PUSH', [120, 240, 180]],
+		['------------------------------------', [70, 100, 140]],
+		['CONCEPT: SAVING A FRAME', [140, 210, 255]],
+		['push() saves the matrix and style', [140, 160, 190]],
+		['so each branch draws in its own frame.', [140, 160, 190]],
+		['------------------------------------', [70, 100, 140]],
+		[`SWAY: ${swayDegrees.toFixed(1)} DEG`, [140, 255, 200]],
+		[`NODES: ${NODE_COUNT} IN 2 LEVELS`, [140, 255, 200]],
+	]);
 });
 
 t.windowResized(() => {
 	t.resizeCanvas(window.innerWidth, window.innerHeight);
+	const nextSize = window.innerWidth < 700 ? 8 : 16;
+	t.fontSize(nextSize);
+	for (const layer of t.layers.all) layer.fontSize(nextSize);
 });
